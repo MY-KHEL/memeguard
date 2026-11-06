@@ -83,6 +83,10 @@ export interface RugCheckHolder {
   owner: string;
   pct: number | null;
   uiAmount: number | null;
+  /**
+   * Not a circulating holder. True for pools, lockers, burns, launchpad vaults,
+   * and exchange wallets that RugCheck has labeled. Unlabeled wallets stay false.
+   */
   isLp: boolean;
 }
 
@@ -119,7 +123,18 @@ export interface RugCheckProvider {
 }
 
 const BONDING_MARKET_TYPES = new Set(["pump_fun", "moonshot", "launchlab", "raydium_launchlab"]);
-const LP_ACCOUNT_TYPES = new Set(["AMM", "LOCKER"]);
+/** RugCheck `knownAccounts.type` values that are not circulating supply. CREATOR is deliberately absent. */
+const NON_CIRCULATING_TYPES = new Set(["AMM", "LOCKER", "BURN", "CEX", "MARKET", "LAUNCHPAD", "VAULT"]);
+
+export function isNonCirculatingAccount(meta: { name?: string; type?: string } | undefined): boolean {
+  if (!meta) return false;
+  const type = (meta.type ?? "").trim().toUpperCase();
+  if (type === "CREATOR") return false;
+  if (NON_CIRCULATING_TYPES.has(type)) return true;
+  const name = (meta.name ?? "").trim().toLowerCase();
+  if (!name) return false;
+  return /\b(incinerator|burn|burned|cex|launchpad)\b/.test(name) || name.includes("pump.fun") || name.includes("pump fun");
+}
 
 export function isBondingCurveMarket(marketType: string | null | undefined, launchpadPlatform: string | null | undefined): boolean {
   if (marketType && BONDING_MARKET_TYPES.has(marketType)) return true;
@@ -144,7 +159,7 @@ export function normaliseRugCheckReport(raw: z.infer<typeof reportSchema>): RugC
   const known = raw.knownAccounts ?? {};
   const lpAddresses = new Set<string>();
   for (const [addr, meta] of Object.entries(known)) {
-    if (meta.type && LP_ACCOUNT_TYPES.has(meta.type)) lpAddresses.add(addr);
+    if (isNonCirculatingAccount(meta)) lpAddresses.add(addr);
   }
   for (const m of raw.markets ?? []) {
     if (m.liquidityA) lpAddresses.add(m.liquidityA);
@@ -154,7 +169,11 @@ export function normaliseRugCheckReport(raw: z.infer<typeof reportSchema>): RugC
 
   const topHolders: RugCheckHolder[] = (raw.topHolders ?? []).map((h) => {
     const owner = h.owner ?? h.address;
-    const isLp = lpAddresses.has(h.address) || lpAddresses.has(owner) || Boolean(known[owner]?.type && LP_ACCOUNT_TYPES.has(known[owner]!.type!));
+    const isLp =
+      lpAddresses.has(h.address) ||
+      lpAddresses.has(owner) ||
+      isNonCirculatingAccount(known[owner]) ||
+      isNonCirculatingAccount(known[h.address]);
     return { tokenAccount: h.address, owner, pct: h.pct ?? null, uiAmount: h.uiAmount ?? null, isLp };
   });
 

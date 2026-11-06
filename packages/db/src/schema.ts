@@ -253,7 +253,28 @@ export const alertOutcomes = pgTable(
     marketCap: money("market_cap"),
     recordedAt: ts("recorded_at").notNull().defaultNow(),
   },
-  (t) => [index("alert_outcomes_mint_base_idx").on(t.mint, t.baseTs, t.offsetMinutes)],
+  (t) => [
+    index("alert_outcomes_mint_base_idx").on(t.mint, t.baseTs, t.offsetMinutes),
+    uniqueIndex("alert_outcomes_report_offset_idx").on(t.riskReportId, t.offsetMinutes),
+  ],
+);
+
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("push_subscriptions_endpoint_idx").on(t.endpoint),
+    index("push_subscriptions_user_idx").on(t.userId),
+  ],
 );
 
 export const regimeSnapshots = pgTable("regime_snapshots", {

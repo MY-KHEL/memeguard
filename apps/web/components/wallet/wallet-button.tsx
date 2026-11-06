@@ -8,6 +8,7 @@ import bs58 from "bs58";
 import { api, ApiError } from "@/lib/api-client";
 import { shortAddress } from "@/lib/format";
 import { useSession } from "./session-provider";
+import { LogOutIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 function walletErrorMessage(err: unknown): string {
@@ -101,9 +102,10 @@ export function WalletButton() {
   if (me) {
     return (
       <div className="flex items-center gap-2">
-        <span className="hidden font-mono text-xs text-muted-foreground sm:inline">{shortAddress(me.wallet, 4)}</span>
-        <Button type="button" variant="ghost" size="sm" onClick={() => void signOut()}>
-          Disconnect
+        <span className="hidden font-mono text-xs text-muted-foreground md:inline">{shortAddress(me.wallet, 4)}</span>
+        <Button type="button" variant="ghost" size="sm" aria-label="Disconnect" onClick={() => void signOut()}>
+          <LogOutIcon className="sm:hidden" />
+          <span className="hidden sm:inline">Disconnect</span>
         </Button>
       </div>
     );

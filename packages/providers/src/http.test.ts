@@ -42,6 +42,13 @@ describe("fetchJson", () => {
     expect(calls.length).toBe(1);
   });
 
+  it("keeps the provider message from an HTTP error body", async () => {
+    const { impl } = queuedFetch([jsonResponse({ success: false, message: "Bad request" }, 400)]);
+    const res = await fetchJson({ source: "birdeye", url: "https://x/y", schema, timeoutMs: 1000, fetchImpl: impl });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toBe("HTTP 400: Bad request");
+  });
+
   it("maps configured statuses to not_found", async () => {
     const { impl } = queuedFetch([jsonResponse({}, 404)]);
     const res = await fetchJson({

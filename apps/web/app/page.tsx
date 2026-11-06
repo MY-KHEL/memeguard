@@ -9,7 +9,7 @@ export default function Home() {
     <div className="flex flex-col gap-14">
       <section className="flex max-w-3xl flex-col gap-5 pt-4 sm:pt-8">
         <p className="text-xs font-medium tracking-[0.18em] text-primary uppercase">Risk-reduced · Non-custodial</p>
-        <h1 className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl sm:leading-[1.1]">
+        <h1 className="text-3xl font-semibold tracking-tight text-balance sm:text-4xl sm:leading-[1.1] lg:text-5xl">
           Meme coin trading with the avoidable losses blocked.
         </h1>
         <p className="max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">

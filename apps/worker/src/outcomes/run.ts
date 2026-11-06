@@ -34,7 +34,7 @@ export function createOutcomeTracker(deps: { db: Database; log: Logger; interval
                  ) as base_mcap
           from risk_reports r
           where r.ts <= now() - (${offset} * interval '1 minute')
-            and r.ts > now() - interval '36 hours'
+            and r.ts > now() - (${riskConfig.calibration.lookback_hours} * interval '1 hour')
             and not exists (
               select 1 from alert_outcomes o
               where o.mint = r.mint and o.risk_report_id = r.id and o.offset_minutes = ${offset}
@@ -46,17 +46,23 @@ export function createOutcomeTracker(deps: { db: Database; log: Logger; interval
           const [token] = await deps.db.select().from(schema.tokens).where(eq(schema.tokens.mint, row.mint)).limit(1);
           const baseTs = row.ts instanceof Date ? row.ts : new Date(row.ts);
           if (Number.isNaN(baseTs.getTime())) continue;
-          await deps.db.insert(schema.alertOutcomes).values({
-            mint: row.mint,
-            riskReportId: row.id,
-            baseTs,
-            basePrice: row.base_price,
-            baseMarketCap: row.base_mcap,
-            offsetMinutes: offset,
-            price: token?.latestPrice ?? null,
-            marketCap: token?.latestMarketCap ?? null,
-          });
-          written += 1;
+          const inserted = await deps.db
+            .insert(schema.alertOutcomes)
+            .values({
+              mint: row.mint,
+              riskReportId: row.id,
+              baseTs,
+              basePrice: row.base_price,
+              baseMarketCap: row.base_mcap,
+              offsetMinutes: offset,
+              price: token?.latestPrice ?? null,
+              marketCap: token?.latestMarketCap ?? null,
+            })
+            .onConflictDoNothing({
+              target: [schema.alertOutcomes.riskReportId, schema.alertOutcomes.offsetMinutes],
+            })
+            .returning({ id: schema.alertOutcomes.id });
+          if (inserted.length > 0) written += 1;
         }
       }
       stats.lastError = null;
@@ -74,7 +80,10 @@ export function createOutcomeTracker(deps: { db: Database; log: Logger; interval
     stats: () => stats,
     start() {
       stopped = false;
-      deps.log.info({ intervalMs: deps.intervalMs, offsets: riskConfig.calibration.offsets_minutes }, "outcome tracker starting");
+      deps.log.info(
+        { intervalMs: deps.intervalMs, offsets: riskConfig.calibration.offsets_minutes, lookbackHours: riskConfig.calibration.lookback_hours },
+        "outcome tracker starting",
+      );
       const loop = async () => {
         if (stopped) return;
         await tick();

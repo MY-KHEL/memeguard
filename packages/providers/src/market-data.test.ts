@@ -7,10 +7,15 @@ import { fail, succeed } from "./types";
 
 const candle = (time: number) => ({ time, open: 1, high: 1, low: 1, close: 1, volume: 1 });
 
-function stubs(opts: { birdeye?: boolean; birdeyeEmpty?: boolean; heliusOk?: boolean }) {
+function stubs(opts: { birdeye?: boolean; birdeyeEmpty?: boolean; birdeyeFail?: boolean; birdeyeQuota?: boolean; heliusOk?: boolean }) {
   const birdeye: BirdeyeProvider = {
     isConfigured: () => Boolean(opts.birdeye),
-    getOhlcv: async () => succeed("birdeye", opts.birdeyeEmpty ? [] : [candle(1)], false),
+    getOhlcv: async () =>
+      opts.birdeyeQuota
+        ? fail("birdeye", "unavailable", "HTTP 400: Compute units usage limit exceeded")
+        : opts.birdeyeFail
+          ? fail("birdeye", "unavailable", "HTTP 400: Bad request")
+          : succeed("birdeye", opts.birdeyeEmpty ? [] : [candle(1)], false),
     getHolders: async () => succeed("birdeye", [{ owner: "W1", uiAmount: 50, tokenAccount: null }], false),
     getTokenOverview: async () => fail("birdeye", "unavailable"),
     getTrending: async () => fail("birdeye", "unavailable"),
@@ -43,6 +48,27 @@ describe("market-data facade", () => {
     expect(be.ok && be.source).toBe("birdeye");
     const fb = await stubs({ birdeye: true, birdeyeEmpty: true }).getCandles({ mint: "M", pairAddress: "P" }, "5m");
     expect(fb.ok && fb.source).toBe("geckoterminal");
+  });
+
+  it("uses GeckoTerminal when Birdeye is out of compute units", async () => {
+    const res = await stubs({ birdeye: true, birdeyeQuota: true }).getCandles({ mint: "M", pairAddress: "P" }, "5m");
+    expect(res.ok && res.source).toBe("geckoterminal");
+    if (res.ok) expect(res.data[0]?.time).toBe(2);
+  });
+
+  it("keeps a compute-unit error when no pair address exists", async () => {
+    const res = await stubs({ birdeye: true, birdeyeQuota: true }).getCandles({ mint: "M", pairAddress: null }, "5m");
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error).toContain("Compute units");
+  });
+
+  it("returns a Birdeye candle error without asking GeckoTerminal", async () => {
+    const res = await stubs({ birdeye: true, birdeyeFail: true }).getCandles({ mint: "M", pairAddress: "P" }, "5m");
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.source).toBe("birdeye");
+      expect(res.error).toBe("HTTP 400: Bad request");
+    }
   });
 
   it("reports unavailable when no pair address exists and Birdeye is off", async () => {

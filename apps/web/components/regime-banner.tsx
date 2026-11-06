@@ -24,7 +24,7 @@ export function RegimeBanner() {
       : "border-border bg-muted/40 text-muted-foreground";
 
   return (
-    <div className={`border-b px-4 py-2 text-xs sm:px-6 ${tone}`}>
+    <div className={`border-b px-4 py-3 font-sans text-xs sm:px-6 lg:px-8 ${tone}`}>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
         <p>
           Market regime <span className="font-semibold">{regime}</span>

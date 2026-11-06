@@ -82,6 +82,19 @@ describe("evaluateRisk", () => {
     expect(ev.verdict).toBe("UNVERIFIED");
     expect(ev.factors.some((f) => f.factor === "holder_distribution" && f.unverified)).toBe(true);
   });
+  it("PASS while candle and wallet-age rules are disabled", () => {
+    const ev = evaluateRisk(
+      passingInputs({
+        freshWalletsInTop20: unavailable("helius"),
+        sameSourceFundedTopHolders: unavailable("helius"),
+        candles: unavailable("geckoterminal"),
+      }),
+      riskConfig,
+    );
+    expect(ev.verdict).toBe("PASS");
+    expect(ev.score).toBeTypeOf("number");
+    expect(ev.factors.find((f) => f.factor === "chart_authenticity")?.disabled).toBe(true);
+  });
   it("does not invent a score from disabled factors alone", () => {
     const factors = scoreFactors(passingInputs({ top5Pct: unavailable("x") }), riskConfig);
     expect(combineScore(factors).unverified).toBe(true);

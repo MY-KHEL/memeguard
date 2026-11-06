@@ -18,6 +18,21 @@ export interface FetchJsonOptions<T> {
 
 const RETRYABLE = (status: number) => status === 429 || status >= 500;
 
+/** Birdeye and the other providers put the reason in `message`. Keep the status when the body is not JSON. */
+async function httpErrorDetail(res: Response): Promise<string> {
+  const base = `HTTP ${res.status}`;
+  try {
+    const body: unknown = await res.json();
+    if (body && typeof body === "object" && "message" in body && typeof body.message === "string") {
+      const message = body.message.trim().replace(/\s+/g, " ").slice(0, 200);
+      if (message) return `${base}: ${message}`;
+    }
+  } catch {
+    // A non-JSON error page still reports the status.
+  }
+  return base;
+}
+
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -58,7 +73,7 @@ export async function fetchJson<T>(opts: FetchJsonOptions<T>): Promise<ProviderR
     }
 
     if (!res.ok) {
-      lastError = `HTTP ${res.status}`;
+      lastError = await httpErrorDetail(res);
       if (RETRYABLE(res.status) && attempt < retries) continue;
       return fail(opts.source, res.status === 429 ? "rate_limited" : "unavailable", lastError);
     }

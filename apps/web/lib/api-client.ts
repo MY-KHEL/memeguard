@@ -22,6 +22,7 @@ import {
   type TradeCandidate,
   type SessionUser,
   type PaperBuyInput,
+  type LiveBuyInput,
   type PaperSellInput,
   type QuotePreview,
   type PortfolioResponse,
@@ -45,6 +46,7 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    public readonly detail?: unknown,
   ) {
     super(message);
     this.name = "ApiError";
@@ -61,9 +63,9 @@ async function request<T extends z.ZodTypeAny>(path: string, schema: T, init?: R
     throw new ApiError(res.status, `Invalid JSON from ${path}`);
   }
   if (!res.ok && res.status !== 503) {
-    const message =
-      typeof body === "object" && body !== null && "error" in body ? String((body as { error: unknown }).error) : res.statusText;
-    throw new ApiError(res.status, message || `Request to ${path} failed`);
+    const record = typeof body === "object" && body !== null ? (body as { error?: unknown; detail?: unknown }) : null;
+    const message = record && "error" in record ? String(record.error) : res.statusText;
+    throw new ApiError(res.status, message || `Request to ${path} failed`, record?.detail);
   }
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
@@ -104,6 +106,19 @@ export const api = {
   markAllNotificationsRead: (): Promise<{ ok: boolean }> => request("/api/notifications", z.object({ ok: z.boolean() }), { method: "POST" }),
   markNotificationRead: (id: string): Promise<{ ok: boolean }> =>
     request(`/api/notifications/${id}/read`, z.object({ ok: z.boolean() }), { method: "POST" }),
+  pushPublicKey: (): Promise<{ publicKey: string }> => request("/api/push", z.object({ publicKey: z.string() })),
+  subscribePush: (body: { endpoint: string; p256dh: string; auth: string }): Promise<{ ok: true }> =>
+    request("/api/push", z.object({ ok: z.literal(true) }), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  unsubscribePush: (endpoint: string): Promise<{ ok: true }> =>
+    request("/api/push", z.object({ ok: z.literal(true) }), {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ endpoint }),
+    }),
   regime: (): Promise<RegimeSnapshotDto> => request("/api/regime", regimeSnapshotSchema),
   calibration: (): Promise<CalibrationReport> => request("/api/calibration", calibrationReportSchema),
   authNonce: (wallet: string): Promise<{ wallet: string; nonce: string; issuedAt: string; message: string }> =>
@@ -119,6 +134,35 @@ export const api = {
   logout: (): Promise<{ ok: boolean }> => request("/api/auth/logout", z.object({ ok: z.boolean() }), { method: "POST" }),
   tradePreview: (body: { mint: string; side: "buy" | "sell"; sizeSol?: number; tokenAmount?: number; fomoConfirmed?: boolean }): Promise<QuotePreview> =>
     request("/api/trade/preview", quotePreviewSchema, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+  liveOrder: (body: {
+    mint: string;
+    sizeSol: number;
+  }): Promise<{
+    requestId: string;
+    transaction: string;
+    inAmountLamports: string | null;
+    outAmountLamports: string | null;
+    priceImpactPct: number | null;
+    slippageBps: number;
+  }> =>
+    request(
+      "/api/trade/live/order",
+      z.object({
+        requestId: z.string(),
+        transaction: z.string(),
+        inAmountLamports: z.string().nullable(),
+        outAmountLamports: z.string().nullable(),
+        priceImpactPct: z.number().nullable(),
+        slippageBps: z.number(),
+      }),
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
+    ),
+  liveExecute: (body: LiveBuyInput): Promise<{ positionId: string; signature: string }> =>
+    request(
+      "/api/trade/live/execute",
+      z.object({ positionId: z.string(), signature: z.string() }),
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
+    ),
   paperBuy: (body: PaperBuyInput): Promise<{ positionId: string }> =>
     request("/api/trade/paper/buy", z.object({ positionId: z.string() }), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
   paperSell: (body: PaperSellInput): Promise<{ closed: boolean }> =>

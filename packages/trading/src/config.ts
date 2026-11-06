@@ -41,6 +41,9 @@ export const tradingConfigSchema = z.object({
     interval_ms: z.number().int().positive(),
     max_watched_mints: z.number().int().positive(),
   }),
+  execution: z.object({
+    max_order_sol: z.number().positive(),
+  }),
   regime: z.object({
     cold_size_multiplier: z.number().positive().max(1),
   }),

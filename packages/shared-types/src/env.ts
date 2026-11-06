@@ -44,7 +44,30 @@ export type ProviderKeysEnv = z.infer<typeof providerKeysSchema>;
 
 const logLevel = z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info");
 
-export const workerEnvSchema = providerKeysSchema.extend({
+const vapidKey = optionalKey;
+const vapidSubject = z
+  .string()
+  .trim()
+  .transform((v) => (v.length === 0 ? undefined : v))
+  .pipe(z.string().refine((v) => v.startsWith("mailto:") || v.startsWith("https://"), "must be a mailto: or https: URL").optional())
+  .optional();
+
+export const vapidEnvSchema = z.object({
+  VAPID_PUBLIC_KEY: vapidKey,
+  VAPID_PRIVATE_KEY: vapidKey,
+  VAPID_SUBJECT: vapidSubject,
+});
+
+export function vapidConfig(env: {
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
+}): { publicKey: string; privateKey: string; subject: string } | null {
+  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || !env.VAPID_SUBJECT) return null;
+  return { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: env.VAPID_SUBJECT };
+}
+
+export const workerEnvSchema = providerKeysSchema.merge(vapidEnvSchema).extend({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DATABASE_URL: nonEmpty,
   REDIS_URL: nonEmpty,
@@ -75,7 +98,7 @@ const optionalWallet = z
   .pipe(z.string().min(32).max(64).optional())
   .optional();
 
-export const webEnvSchema = providerKeysSchema.extend({
+export const webEnvSchema = providerKeysSchema.merge(vapidEnvSchema).extend({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   WORKER_URL: z.string().trim().url(),
   DATABASE_URL: nonEmpty,
@@ -84,6 +107,11 @@ export const webEnvSchema = providerKeysSchema.extend({
   SESSION_SECRET: nonEmpty,
   DEV_WALLET: optionalWallet,
   CALIBRATION_ADMIN_WALLET: optionalWallet,
+  // Phase 5. Missing or any value other than true/1 keeps live swaps off.
+  LIVE_TRADING: z
+    .string()
+    .optional()
+    .transform((v) => v === "true" || v === "1"),
 });
 export type WebEnv = z.infer<typeof webEnvSchema>;
 

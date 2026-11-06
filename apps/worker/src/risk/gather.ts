@@ -42,7 +42,7 @@ export async function evaluateMint(
   const [rug, asset, candles, solUsd] = await Promise.all([
     providers.rugcheck.getReport(mint),
     providers.helius.getAsset(mint),
-    token?.pairAddress ? providers.geckoterminal.getPoolOhlcv(token.pairAddress, "5m", 60) : Promise.resolve(null),
+    providers.marketData.getCandles({ mint, pairAddress: token?.pairAddress ?? null }, "5m", 60),
     solUsdPrice(providers),
   ]);
 
@@ -159,7 +159,7 @@ export async function evaluateMint(
     sameSourceFundedTopHolders: wallets && !wallets.unverified ? ok(wallets.maxSameSource) : unavailable("helius", "funding sources unavailable"),
     bundledClusterSupplyPct: rugReport ? ok(Math.max(rugReport.bundledClusterSupplyPct, wallets?.bundledPct ?? 0)) : unavailable(rug.source, rugErr),
     creatorPriorRugs: creatorWallet ? ok(creatorRugs) : unavailable("creators", "creator unknown"),
-    candles: candles?.ok ? ok(candles.data) : unavailable("geckoterminal", candles && !candles.ok ? candles.error : "no pair address"),
+    candles: candles.ok ? ok(candles.data) : unavailable(candles.source, candles.error ?? "candles unavailable"),
     volume24hUsd: ok(money(token?.latestVolume24h)),
     volume5mUsd: ok(money(snap?.volume5m)),
     volume1hUsd: ok(money(snap?.volume1h)),

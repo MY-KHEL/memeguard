@@ -64,13 +64,20 @@ describe("helius", () => {
     expect(res.ok && res.data[0]).toEqual({ tokenAccount: "TA1", amountRaw: "500", uiAmount: 5, decimals: 2 });
   });
 
-  it("maps the first enhanced transaction to age and funding source", async () => {
-    const body = [{ signature: "SIG", timestamp: 1_700_000_000, nativeTransfers: [{ fromUserAccount: "FUNDER", toUserAccount: "WALLET", amount: 1 }] }];
+  it("maps funded-by to age and funding source", async () => {
+    const body = { funder: "FUNDER", signature: "SIG", timestamp: 1_700_000_000 };
     const { deps, calls } = testDeps([jsonResponse(body)], { HELIUS_API_KEY: "KEY" });
     const res = await createHelius(deps).getFirstTransaction("WALLET");
-    expect(calls[0]?.url).toContain("https://api.helius.xyz/v0/addresses/WALLET/transactions");
-    expect(calls[0]?.url).toContain("sort-order=asc");
+    expect(calls[0]?.url).toContain("https://api.helius.xyz/v1/wallet/WALLET/funded-by");
+    expect(calls[0]?.url).not.toContain("sort-order=asc");
     expect(res.ok && res.data).toEqual({ signature: "SIG", timestamp: 1_700_000_000, fundingSource: "FUNDER" });
+  });
+
+  it("returns null when Helius has no funding record", async () => {
+    const { deps } = testDeps([jsonResponse({ error: "not found" }, 404)], { HELIUS_API_KEY: "KEY" });
+    const res = await createHelius(deps).getFirstTransaction("WALLET");
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.data).toBeNull();
   });
 
   it("classifies SWAP token transfers as buy or sell", async () => {

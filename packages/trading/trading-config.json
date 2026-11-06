@@ -36,6 +36,9 @@
     "interval_ms": 1000,
     "max_watched_mints": 90
   },
+  "execution": {
+    "max_order_sol": 0.1
+  },
   "regime": {
     "cold_size_multiplier": 0.5
   }

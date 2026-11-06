@@ -54,82 +54,126 @@
 }
 
 :root {
-  --background: oklch(0.985 0.004 95);
-  --foreground: oklch(0.2 0.02 250);
-  --card: oklch(0.995 0.002 95);
-  --card-foreground: oklch(0.2 0.02 250);
-  --popover: oklch(0.995 0.002 95);
-  --popover-foreground: oklch(0.2 0.02 250);
-  --primary: oklch(0.48 0.09 195);
-  --primary-foreground: oklch(0.99 0.01 195);
-  --secondary: oklch(0.955 0.01 95);
-  --secondary-foreground: oklch(0.22 0.02 250);
-  --muted: oklch(0.955 0.008 95);
-  --muted-foreground: oklch(0.48 0.02 250);
-  --accent: oklch(0.95 0.02 195);
-  --accent-foreground: oklch(0.28 0.05 195);
-  --destructive: oklch(0.55 0.2 25);
-  --border: oklch(0.9 0.012 250);
-  --input: oklch(0.9 0.012 250);
-  --ring: oklch(0.48 0.09 195);
-  --chart-1: oklch(0.48 0.09 195);
-  --chart-2: oklch(0.55 0.04 250);
-  --chart-3: oklch(0.45 0.02 250);
-  --chart-4: oklch(0.35 0.02 250);
-  --chart-5: oklch(0.25 0.02 250);
+  --background: var(--color-slate-100);
+  --foreground: var(--color-slate-900);
+  --card: var(--color-white);
+  --card-foreground: var(--color-slate-900);
+  --popover: var(--color-white);
+  --popover-foreground: var(--color-slate-900);
+  --primary: var(--color-blue-900);
+  --primary-foreground: var(--color-white);
+  --secondary: var(--color-slate-200);
+  --secondary-foreground: var(--color-slate-900);
+  --muted: var(--color-slate-200);
+  --muted-foreground: var(--color-slate-600);
+  --accent: var(--color-blue-50);
+  --accent-foreground: var(--color-blue-950);
+  --destructive: var(--color-rose-700);
+  --border: var(--color-slate-200);
+  --input: var(--color-slate-300);
+  --ring: var(--color-blue-400);
+  --chart-1: var(--color-emerald-700);
+  --chart-2: var(--color-blue-700);
+  --chart-3: var(--color-slate-500);
+  --chart-4: var(--color-slate-400);
+  --chart-5: var(--color-slate-300);
   --radius: 0.875rem;
-  --sidebar: oklch(0.98 0.004 95);
-  --sidebar-foreground: oklch(0.2 0.02 250);
-  --sidebar-primary: oklch(0.48 0.09 195);
-  --sidebar-primary-foreground: oklch(0.99 0.01 195);
-  --sidebar-accent: oklch(0.95 0.02 195);
-  --sidebar-accent-foreground: oklch(0.28 0.05 195);
-  --sidebar-border: oklch(0.9 0.012 250);
-  --sidebar-ring: oklch(0.48 0.09 195);
+  --sidebar: var(--color-slate-50);
+  --sidebar-foreground: var(--color-slate-900);
+  --sidebar-primary: var(--color-blue-900);
+  --sidebar-primary-foreground: var(--color-white);
+  --sidebar-accent: var(--color-blue-50);
+  --sidebar-accent-foreground: var(--color-blue-950);
+  --sidebar-border: var(--color-slate-200);
+  --sidebar-ring: var(--color-blue-400);
 }
 
 .dark {
-  --background: oklch(0.14 0.015 250);
-  --foreground: oklch(0.97 0.008 95);
-  --card: oklch(0.18 0.016 250);
-  --card-foreground: oklch(0.97 0.008 95);
-  --popover: oklch(0.18 0.016 250);
-  --popover-foreground: oklch(0.97 0.008 95);
-  --primary: oklch(0.78 0.08 195);
-  --primary-foreground: oklch(0.16 0.03 195);
-  --secondary: oklch(0.24 0.018 250);
-  --secondary-foreground: oklch(0.97 0.008 95);
-  --muted: oklch(0.24 0.018 250);
-  --muted-foreground: oklch(0.72 0.02 250);
-  --accent: oklch(0.26 0.03 195);
-  --accent-foreground: oklch(0.9 0.04 195);
-  --destructive: oklch(0.7 0.16 22);
-  --border: oklch(1 0 0 / 12%);
-  --input: oklch(1 0 0 / 14%);
-  --ring: oklch(0.78 0.08 195);
-  --chart-1: oklch(0.78 0.08 195);
-  --chart-2: oklch(0.7 0.03 250);
-  --chart-3: oklch(0.55 0.02 250);
-  --chart-4: oklch(0.4 0.02 250);
-  --chart-5: oklch(0.28 0.02 250);
-  --sidebar: oklch(0.18 0.016 250);
-  --sidebar-foreground: oklch(0.97 0.008 95);
-  --sidebar-primary: oklch(0.78 0.08 195);
-  --sidebar-primary-foreground: oklch(0.16 0.03 195);
-  --sidebar-accent: oklch(0.26 0.03 195);
-  --sidebar-accent-foreground: oklch(0.9 0.04 195);
-  --sidebar-border: oklch(1 0 0 / 12%);
-  --sidebar-ring: oklch(0.78 0.08 195);
+  --background: var(--color-stone-950);
+  --foreground: var(--color-stone-100);
+  --card: var(--color-stone-900);
+  --card-foreground: var(--color-stone-100);
+  --popover: var(--color-stone-900);
+  --popover-foreground: var(--color-stone-100);
+  --primary: var(--color-stone-100);
+  --primary-foreground: var(--color-stone-950);
+  --secondary: var(--color-stone-800);
+  --secondary-foreground: var(--color-stone-100);
+  --muted: var(--color-stone-800);
+  --muted-foreground: var(--color-stone-400);
+  --accent: var(--color-stone-800);
+  --accent-foreground: var(--color-stone-100);
+  --destructive: var(--color-rose-400);
+  --border: var(--color-stone-800);
+  --input: var(--color-stone-700);
+  --ring: var(--color-stone-500);
+  --chart-1: var(--color-emerald-400);
+  --chart-2: var(--color-stone-400);
+  --chart-3: var(--color-stone-500);
+  --chart-4: var(--color-stone-600);
+  --chart-5: var(--color-stone-700);
+  --sidebar: var(--color-stone-900);
+  --sidebar-foreground: var(--color-stone-100);
+  --sidebar-primary: var(--color-stone-100);
+  --sidebar-primary-foreground: var(--color-stone-950);
+  --sidebar-accent: var(--color-stone-800);
+  --sidebar-accent-foreground: var(--color-stone-100);
+  --sidebar-border: var(--color-stone-800);
+  --sidebar-ring: var(--color-stone-500);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
-  body {
-    @apply bg-background text-foreground;
-  }
   html {
     @apply font-sans;
+    color-scheme: light;
+    accent-color: var(--color-blue-700);
   }
+  html.dark {
+    color-scheme: dark;
+    accent-color: var(--color-stone-300);
+  }
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+  html:not(.dark) body {
+    background-image: radial-gradient(
+      ellipse 90% 46% at 50% -12%,
+      color-mix(in oklch, var(--color-blue-200) 70%, transparent),
+      transparent 68%
+    );
+    background-attachment: fixed;
+  }
+  ::selection {
+    background: var(--color-blue-100);
+    color: var(--color-blue-950);
+  }
+  html.dark ::selection {
+    background: var(--color-stone-700);
+    color: var(--color-stone-50);
+  }
+}
+
+/* Wallet modal ships a purple list. Restyle it to the same stone menu as the app. */
+.wallet-adapter-modal-wrapper {
+  background: var(--popover);
+  color: var(--popover-foreground);
+  font-family: var(--font-sans);
+  border-radius: var(--radius-xl);
+}
+.wallet-adapter-modal-title,
+.wallet-adapter-modal-list .wallet-adapter-button {
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+.wallet-adapter-modal-list .wallet-adapter-button {
+  background: var(--muted);
+}
+.wallet-adapter-modal-list .wallet-adapter-button:hover {
+  background: var(--accent);
+}
+.wallet-adapter-modal-button-close {
+  background: var(--muted);
 }

@@ -5,6 +5,7 @@ import { MISTAKE_TAGS, type JournalEntryDto } from "@meme-guard/shared-types";
 import { api, ApiError } from "@/lib/api-client";
 import { useSession } from "@/components/wallet/session-provider";
 import { Card, CardContent } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export function JournalClient() {
   const { me } = useSession();
@@ -32,25 +33,27 @@ export function JournalClient() {
           <p className="font-medium">{e.symbol ?? e.mint ?? "Position"}</p>
           <p className="mt-1 text-xs text-muted-foreground">Thesis: {e.thesis}</p>
           <p className="mt-1 text-xs">{e.outcomeNotes}</p>
-          <label className="mt-2 block text-xs text-muted-foreground">
-            Mistake tag
-            <select
-              value={e.mistakeTag ?? ""}
-              onChange={(ev) => {
-                const tag = ev.target.value;
+          <div className="mt-3 flex flex-col gap-1.5 text-xs text-muted-foreground">
+            <span>Mistake tag</span>
+            <Select
+              value={e.mistakeTag ?? null}
+              onValueChange={(tag) => {
                 if (!tag) return;
                 void api.patchJournal(e.id, tag).then(() => api.journal().then((r) => setItems(r.items as JournalEntryDto[])));
               }}
-              className="ml-2 rounded-md border border-input bg-transparent px-2 py-1"
             >
-              <option value="">Set tag…</option>
-              {MISTAKE_TAGS.map((t) => (
-                <option key={t} value={t}>
-                  {t.replaceAll("_", " ")}
-                </option>
-              ))}
-            </select>
-          </label>
+              <SelectTrigger aria-label="Mistake tag" className="w-full max-w-56">
+                <SelectValue placeholder="Set tag…" />
+              </SelectTrigger>
+              <SelectContent>
+                {MISTAKE_TAGS.map((t) => (
+                  <SelectItem key={t} value={t}>
+                    {t.replaceAll("_", " ")}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           </CardContent>
         </Card>
         </li>

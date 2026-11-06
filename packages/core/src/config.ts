@@ -21,9 +21,9 @@ export const riskConfigSchema = z.object({
       source: z.string(),
     }),
     largest_non_lp_holder_pct_max: thresholdSchema,
-    fresh_wallets_in_top_20_max: thresholdSchema,
+    fresh_wallets_in_top_20_max: thresholdSchema.extend({ enabled: z.boolean() }),
     fresh_wallet_max_age_days: thresholdSchema,
-    same_source_funded_top_holders_max: thresholdSchema,
+    same_source_funded_top_holders_max: thresholdSchema.extend({ enabled: z.boolean() }),
     bundled_cluster_supply_pct_max: thresholdSchema,
     creator_prior_rugs_max: thresholdSchema,
     honeypot_pattern: z.object({
@@ -102,6 +102,7 @@ export const riskConfigSchema = z.object({
   calibration: z.object({
     offsets_minutes: z.array(z.number().int().positive()).min(1),
     rugged_drop_pct: z.number().positive().max(100),
+    lookback_hours: z.number().int().positive(),
   }),
 });
 

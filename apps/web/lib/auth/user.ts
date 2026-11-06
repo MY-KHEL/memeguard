@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { schema } from "@meme-guard/db";
 import { applyRegimeToLimits, resolveLimits, tradingConfig, type LimitOverrides } from "@meme-guard/trading";
-import { DEFAULT_ALERT_PREFS, alertPrefsSchema, limitOverridesSchema, type AlertPrefs, type Regime, type SessionUser } from "@meme-guard/shared-types";
+import { DEFAULT_ALERT_PREFS, alertPrefsSchema, limitOverridesSchema, vapidConfig, type AlertPrefs, type Regime, type SessionUser } from "@meme-guard/shared-types";
 import { latestRegime } from "@/lib/regime";
 import { getDb } from "@/lib/db";
 import { getWebEnv } from "@/lib/env";
@@ -76,7 +76,8 @@ export async function toSessionUser(
     devAuthAvailable: env.NODE_ENV !== "production" && Boolean(env.DEV_WALLET),
     regime,
     alerts: settings.alerts ?? DEFAULT_ALERT_PREFS,
-    pushEmailConfigured: { webPush: false, email: false },
+    pushEmailConfigured: { webPush: vapidConfig(env) !== null, email: false },
+    liveTrading: env.LIVE_TRADING,
   };
 }
 

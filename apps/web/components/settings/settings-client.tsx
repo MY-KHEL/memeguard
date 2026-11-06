@@ -24,6 +24,7 @@ export function SettingsClient() {
   };
   const [draft, setDraft] = useState(limits);
   const [alerts, setAlerts] = useState<AlertPrefs>(me?.alerts ?? DEFAULT_ALERT_PREFS);
+  const [pushBusy, setPushBusy] = useState(false);
 
   useEffect(() => {
     if (me) {
@@ -31,6 +32,52 @@ export function SettingsClient() {
       setAlerts(me.alerts);
     }
   }, [me]);
+
+  async function setWebPush(on: boolean) {
+    if (!me?.pushEmailConfigured.webPush) return;
+    setPushBusy(true);
+    setError(null);
+    try {
+      if (!on) {
+        const reg = await navigator.serviceWorker.getRegistration();
+        const sub = await reg?.pushManager.getSubscription();
+        if (sub) {
+          await api.unsubscribePush(sub.endpoint);
+          await sub.unsubscribe();
+        }
+        await api.patchSettings({ alerts: { webPush: false } });
+        await refresh();
+        return;
+      }
+      if (typeof Notification === "undefined" || !("serviceWorker" in navigator)) {
+        setError("This browser cannot receive web push.");
+        return;
+      }
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        setError("The browser blocked notifications.");
+        return;
+      }
+      const key = await api.pushPublicKey();
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToBytes(key.publicKey),
+      });
+      const json = sub.toJSON();
+      if (!json.keys?.p256dh || !json.keys.auth) {
+        setError("The browser did not return a push subscription.");
+        return;
+      }
+      await api.subscribePush({ endpoint: sub.endpoint, p256dh: json.keys.p256dh, auth: json.keys.auth });
+      await api.patchSettings({ alerts: { webPush: true } });
+      await refresh();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not update web push");
+    } finally {
+      setPushBusy(false);
+    }
+  }
 
   async function save() {
     setBusy(true);
@@ -50,7 +97,7 @@ export function SettingsClient() {
   return (
     <div className="flex max-w-lg flex-col gap-4">
       {me ? (
-        <p className="font-mono text-xs text-muted-foreground">
+        <p className="font-mono text-xs break-all text-muted-foreground">
           Signed in as {me.wallet}. Paper balance {me.paperBalanceSol.toFixed(3)} SOL.
           {me.regime ? ` Regime ${me.regime}.` : ""}
           {me.regime === "COLD"
@@ -83,13 +130,23 @@ export function SettingsClient() {
       <Field label={`HIGH-risk % cap (${tradingConfig.limits.high_risk_max_pct.min}–${tradingConfig.limits.high_risk_max_pct.max})`} value={draft.highRiskMaxPct} onChange={(n) => setDraft({ ...draft, highRiskMaxPct: n })} />
 
       <h2 className="mt-2 text-sm font-medium">Alerts</h2>
-      <p className="text-xs text-muted-foreground">In-app alerts fire once per event. Web push and email stay off until those providers are configured.</p>
+      <p className="text-xs text-muted-foreground">
+        In-app alerts fire once per event.
+        {me?.pushEmailConfigured.webPush
+          ? " Web push uses this browser. Email stays off."
+          : " Web push and email stay off until those providers are configured."}
+      </p>
       <Toggle label="New PASS coins" checked={alerts.passCoins} onChange={(v) => setAlerts({ ...alerts, passCoins: v })} />
       <Field label="Minimum PASS score" value={alerts.passScoreMin} onChange={(n) => setAlerts({ ...alerts, passScoreMin: n })} />
       <Toggle label="Stop and ladder hits" checked={alerts.stops} onChange={(v) => setAlerts({ ...alerts, stops: v })} />
       <Toggle label="Daily loss lock" checked={alerts.dailyLoss} onChange={(v) => setAlerts({ ...alerts, dailyLoss: v })} />
       <Toggle label="Held coin turns BLOCKED" checked={alerts.verdictChange} onChange={(v) => setAlerts({ ...alerts, verdictChange: v })} />
-      <Toggle label="Web push (not configured)" checked={false} onChange={() => undefined} disabled />
+      <Toggle
+        label={me?.pushEmailConfigured.webPush ? "Web push on this browser" : "Web push (not configured)"}
+        checked={me?.pushEmailConfigured.webPush ? alerts.webPush : false}
+        disabled={!me?.pushEmailConfigured.webPush || pushBusy}
+        onChange={(v) => void setWebPush(v)}
+      />
       <Toggle label="Email (not configured)" checked={false} onChange={() => undefined} disabled />
 
       <Button type="button" disabled={!me || busy} onClick={() => void save()} className="w-fit">
@@ -113,6 +170,14 @@ function Field({ label, value, onChange }: { label: string; value: number; onCha
       />
     </label>
   );
+}
+
+function urlBase64ToBytes(value: string): Uint8Array<ArrayBuffer> {
+  const padded = value + "=".repeat((4 - (value.length % 4)) % 4);
+  const binary = atob(padded.replace(/-/g, "+").replace(/_/g, "/"));
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
 }
 
 function Toggle({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {

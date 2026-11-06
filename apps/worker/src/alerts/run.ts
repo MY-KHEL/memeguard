@@ -4,6 +4,7 @@ import { DEFAULT_ALERT_PREFS, type AlertPrefs } from "@meme-guard/shared-types";
 import type { JobStats } from "@meme-guard/shared-types";
 import type { Logger } from "../logger";
 import type { LiveBus } from "../live/bus";
+import { deliverWebPush } from "./push";
 
 function num(value: string | number | null | undefined): number | null {
   if (value === null || value === undefined) return null;
@@ -21,6 +22,7 @@ export async function insertNotification(
   db: Database,
   bus: LiveBus,
   row: { userId: string; type: string; dedupKey: string; payload: Record<string, unknown> },
+  afterInsert?: () => Promise<void>,
 ): Promise<boolean> {
   const inserted = await db
     .insert(schema.notifications)
@@ -35,10 +37,23 @@ export async function insertNotification(
   const id = inserted[0]?.id;
   if (!id) return false;
   await bus.publish({ type: "notification.new", userId: row.userId, notificationId: id, ts: new Date().toISOString() });
+  if (afterInsert) {
+    try {
+      await afterInsert();
+    } catch {
+      // deliverWebPush already logs. A push failure must not fail the alert tick.
+    }
+  }
   return true;
 }
 
-export function createAlertWorker(deps: { db: Database; bus: LiveBus; log: Logger; intervalMs: number }) {
+export function createAlertWorker(deps: {
+  db: Database;
+  bus: LiveBus;
+  log: Logger;
+  intervalMs: number;
+  env: { VAPID_PUBLIC_KEY?: string; VAPID_PRIVATE_KEY?: string; VAPID_SUBJECT?: string };
+}) {
   let timer: NodeJS.Timeout | null = null;
   let stopped = false;
   const stats: JobStats = { lastRunAt: null, lastCycleMs: null, lastError: null };
@@ -70,13 +85,18 @@ export function createAlertWorker(deps: { db: Database; bus: LiveBus; log: Logge
         if (!latestByMint.has(r.mint)) latestByMint.set(r.mint, r);
       }
 
+      const notify = (row: { userId: string; type: string; dedupKey: string; payload: Record<string, unknown> }) =>
+        insertNotification(deps.db, deps.bus, row, () =>
+          deliverWebPush({ db: deps.db, log: deps.log, env: deps.env, userId: row.userId, payload: row.payload }),
+        );
+
       for (const user of users) {
         const prefs = prefsOf(user.settings);
         if (prefs.passCoins) {
           for (const report of latestPass) {
             if (report.score === null || report.score < prefs.passScoreMin) continue;
             const [token] = await deps.db.select({ symbol: schema.tokens.symbol }).from(schema.tokens).where(eq(schema.tokens.mint, report.mint)).limit(1);
-            await insertNotification(deps.db, deps.bus, {
+            await notify({
               userId: user.id,
               type: "pass_coin",
               dedupKey: `pass:${report.mint}`,
@@ -97,7 +117,7 @@ export function createAlertWorker(deps: { db: Database; bus: LiveBus; log: Logge
             const px = num(row.priceUsd);
             const entry = num(row.position.entryPrice) ?? 0;
             if (px !== null && plan.stopPriceUsd != null && px <= plan.stopPriceUsd) {
-              await insertNotification(deps.db, deps.bus, {
+              await notify({
                 userId: user.id,
                 type: "stop_hit",
                 dedupKey: `stop:${row.position.id}`,
@@ -112,7 +132,7 @@ export function createAlertWorker(deps: { db: Database; bus: LiveBus; log: Logge
             }
             for (const step of plan.ladder ?? []) {
               if (px !== null && entry > 0 && px >= entry * step.multiple) {
-                await insertNotification(deps.db, deps.bus, {
+                await notify({
                   userId: user.id,
                   type: "ladder_hit",
                   dedupKey: `ladder:${row.position.id}:${step.multiple}`,
@@ -134,7 +154,7 @@ export function createAlertWorker(deps: { db: Database; bus: LiveBus; log: Logge
           for (const row of open.filter((o) => o.position.userId === user.id)) {
             const report = latestByMint.get(row.position.mint);
             if (!report || report.verdict !== "BLOCKED") continue;
-            await insertNotification(deps.db, deps.bus, {
+            await notify({
               userId: user.id,
               type: "verdict_blocked",
               dedupKey: `verdict:${row.position.mint}:BLOCKED`,
@@ -158,7 +178,7 @@ export function createAlertWorker(deps: { db: Database; bus: LiveBus; log: Logge
             .limit(1);
           const ev = events[0];
           if (ev && ev.ts.toISOString().slice(0, 10) === new Date().toISOString().slice(0, 10)) {
-            await insertNotification(deps.db, deps.bus, {
+            await notify({
               userId: user.id,
               type: "daily_loss",
               dedupKey: `daily_loss:${user.id}:${ev.ts.toISOString().slice(0, 10)}`,

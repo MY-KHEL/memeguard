@@ -38,9 +38,67 @@ describe("jupiter", () => {
     expect(calls[0]?.url).not.toContain("taker=");
   });
 
+  it("builds an unsigned swap for the taker and does not cache it", async () => {
+    const body = { outAmount: "900", inAmount: "1000000000", priceImpact: 1.2, transaction: "AQID", requestId: "req-1" };
+    const { deps, calls } = testDeps([jsonResponse(body)], { JUPITER_API_KEY: "k" });
+    const taker = "Wallet1111111111111111111111111111111111";
+    const res = await createJupiter(deps).buildSwapOrder({
+      inputMint: "So11111111111111111111111111111111111111112",
+      outputMint: "MINT",
+      amountRaw: "1000000000",
+      taker,
+    });
+    expect(res.ok && res.data).toMatchObject({ quoted: true, transaction: "AQID", requestId: "req-1", priceImpactPct: 1.2 });
+    expect(calls[0]?.url).toContain(`taker=${taker}`);
+    expect(calls[0]?.url).not.toMatch(/private|seed|secret/i);
+    expect(res.ok && res.fromCache).toBe(false);
+  });
+
+  it("does not return a transaction when Jupiter cannot assemble one", async () => {
+    const body = { outAmount: "900", transaction: "", errorCode: 3, errorMessage: "could not build" };
+    const { deps } = testDeps([jsonResponse(body)]);
+    const res = await createJupiter(deps).buildSwapOrder({
+      inputMint: "So11111111111111111111111111111111111111112",
+      outputMint: "MINT",
+      amountRaw: "1",
+      taker: "Wallet1111111111111111111111111111111111",
+    });
+    expect(res.ok && res.data).toMatchObject({ quoted: false, transaction: null, requestId: null, reason: "error" });
+  });
+
   it("passes through upstream failures as ProviderResult", async () => {
     const { deps } = testDeps([jsonResponse({ error: "no" }, 500)]);
     const res = await createJupiter(deps).simulateSell({ mint: "MINT", amountRaw: "1" });
     expect(!res.ok && res.reason).toBe("unavailable");
+  });
+
+  it("posts a signed swap to /execute and maps a confirmed landing", async () => {
+    const body = {
+      status: "Success",
+      signature: "Sig111",
+      code: 0,
+      totalInputAmount: "100000000",
+      totalOutputAmount: "5000000",
+    };
+    const { deps, calls } = testDeps([jsonResponse(body)], { JUPITER_API_KEY: "k" });
+    const res = await createJupiter(deps).executeSwap({ signedTransaction: "AQID", requestId: "req-1" });
+    expect(res.ok && res.data).toMatchObject({
+      status: "Success",
+      signature: "Sig111",
+      code: 0,
+      totalInputAmount: "100000000",
+      totalOutputAmount: "5000000",
+    });
+    expect(calls[0]?.url).toContain("/swap/v2/execute");
+    expect(calls[0]?.init?.method).toBe("POST");
+    const posted = JSON.parse(String(calls[0]?.init?.body ?? "{}")) as { signedTransaction?: string; requestId?: string };
+    expect(posted).toEqual({ signedTransaction: "AQID", requestId: "req-1" });
+  });
+
+  it("maps a Failed /execute landing without inventing success", async () => {
+    const body = { status: "Failed", signature: "SigFail", code: -2, error: "slippage" };
+    const { deps } = testDeps([jsonResponse(body)], { JUPITER_API_KEY: "k" });
+    const res = await createJupiter(deps).executeSwap({ signedTransaction: "AQID", requestId: "req-1" });
+    expect(res.ok && res.data).toMatchObject({ status: "Failed", signature: "SigFail", code: -2, error: "slippage" });
   });
 });

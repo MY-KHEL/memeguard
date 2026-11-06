@@ -6,7 +6,11 @@ import type { PortfolioResponse } from "@meme-guard/shared-types";
 import { api, ApiError } from "@/lib/api-client";
 import { useSession } from "@/components/wallet/session-provider";
 import { useLive, useWatchMintsStable } from "@/lib/live";
-import { fmtPct, fmtUsd, shortAddress } from "@/lib/format";
+import { fmtPct, fmtPrice, fmtUsd, shortAddress } from "@/lib/format";
+import { notifyPaperFill } from "@/lib/paper-position";
+import { liveMark, pnlClass } from "@/lib/trading/live-mark";
+import { downloadPnlCard, signedSolText } from "@/lib/trading/pnl-card";
+import { realizedReturnPct } from "@/lib/trading/realized-pct";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
@@ -34,11 +38,19 @@ export function PortfolioClient() {
   if (error) return <p className="text-sm text-red-600">{error}</p>;
   if (!data) return <p className="text-sm text-muted-foreground">Loading portfolio…</p>;
 
+  const liveEquity =
+    data.equitySol +
+    data.open.reduce((sum, p) => {
+      const next = liveMark(p, ticks[p.mint]?.priceUsd ?? null).unrealizedPnlSol;
+      if (next === null || p.unrealizedPnlSol === null) return sum;
+      return sum + (next - p.unrealizedPnlSol);
+    }, 0);
+
   return (
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Paper cash" value={`${data.paperBalanceSol.toFixed(3)} SOL`} />
-        <Stat label="Equity" value={`${data.equitySol.toFixed(3)} SOL`} />
+        <Stat label="Equity" value={`${liveEquity.toFixed(3)} SOL`} />
         <Stat label="Exposure" value={`${data.exposureSol.toFixed(3)} SOL`} />
         <Stat
           label="Limits"
@@ -57,7 +69,9 @@ export function PortfolioClient() {
         <ul className="flex flex-col gap-3">
           {data.open.map((p) => {
             const tick = ticks[p.mint];
-            const px = tick?.priceUsd ?? p.markPriceUsd;
+            const marked = liveMark(p, tick?.priceUsd ?? null);
+            const pnlText =
+              marked.unrealizedPnlSol === null ? "—" : `${marked.unrealizedPnlSol > 0 ? "+" : ""}${marked.unrealizedPnlSol.toFixed(3)}`;
             return (
               <li key={p.id}>
                 <Card size="sm">
@@ -66,7 +80,10 @@ export function PortfolioClient() {
                   <Link href={`/explore/${p.mint}`} className="font-medium hover:underline">
                     {p.symbol ?? shortAddress(p.mint)}
                   </Link>
-                  <span className="font-mono text-xs text-muted-foreground">mark {fmtUsd(px)} · uPnL {p.unrealizedPnlSol?.toFixed(3) ?? "—"} SOL ({fmtPct(p.unrealizedPct)})</span>
+                  <span className="font-mono text-xs">
+                    <span className="text-muted-foreground">mark {fmtUsd(marked.priceUsd)} · </span>
+                    <span className={pnlClass(marked.unrealizedPnlSol)}>uPnL {pnlText} SOL ({fmtPct(marked.unrealizedPct)})</span>
+                  </span>
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">Thesis: {p.thesis}</p>
                 {p.stopHit ? (
@@ -85,13 +102,16 @@ export function PortfolioClient() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={busyId === p.id}
                   className="mt-2"
+                  disabled={busyId === p.id}
                   onClick={() => {
                     setBusyId(p.id);
                     void api
                       .paperSell({ positionId: p.id, close: true })
-                      .then(() => api.portfolio().then(setData))
+                      .then(() => {
+                        notifyPaperFill();
+                        return api.portfolio().then(setData);
+                      })
                       .finally(() => setBusyId(null));
                   }}
                 >
@@ -104,6 +124,67 @@ export function PortfolioClient() {
           })}
         </ul>
       )}
+
+      {data.closed.length > 0 ? (
+        <div className="mt-2 flex flex-col gap-3">
+          <h2 className="text-sm font-medium">Closed</h2>
+          <ul className="flex flex-col gap-3">
+            {data.closed.slice(0, 20).map((p) => {
+              const realized = p.realizedPnlSol;
+              const investedSol = p.sizeSol > 0 ? p.sizeSol : p.remainingCostSol;
+              const realizedPct = realizedReturnPct(realized, investedSol);
+              return (
+                <li key={p.id}>
+                  <Card size="sm">
+                    <CardContent className="text-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Link href={`/explore/${p.mint}`} className="font-medium hover:underline">
+                          {p.symbol ?? shortAddress(p.mint)}
+                        </Link>
+                        <span className={`font-mono text-xs ${pnlClass(realized)}`}>
+                          {realized === null ? "—" : signedSolText(realized)}
+                          {realizedPct !== null ? ` (${fmtPct(realizedPct)})` : ""}
+                        </span>
+                      </div>
+                      <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+                        Entry {fmtPrice(p.entryPriceUsd)}
+                        {p.exitPriceUsd !== null ? ` · Exit ${fmtPrice(p.exitPriceUsd)}` : ""}
+                        {p.mode === "paper" ? " · Paper" : " · Live"}
+                      </p>
+                      {realized !== null ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="mt-2"
+                          onClick={() => {
+                            const openedMs = new Date(p.openedAt).getTime();
+                            const closedMs = p.closedAt ? new Date(p.closedAt).getTime() : Date.now();
+                            const holdMs =
+                              Number.isFinite(openedMs) && Number.isFinite(closedMs) ? Math.max(0, closedMs - openedMs) : 0;
+                            downloadPnlCard({
+                              symbol: p.symbol ?? shortAddress(p.mint),
+                              mintShort: shortAddress(p.mint),
+                              mode: p.mode,
+                              pnlSol: realized,
+                              pnlPct: realizedPct,
+                              investedSol,
+                              holdMs,
+                              atIso: p.closedAt,
+                            });
+                          }}
+                        >
+                          Download PNL
+                        </Button>
+                      ) : null}
+                    </CardContent>
+                  </Card>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
     </div>
   );
 }

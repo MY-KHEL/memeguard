@@ -109,7 +109,7 @@ export function WorkerHealth() {
     health.status === "ok" ? "Worker healthy" : health.status === "degraded" ? "Worker degraded" : "Worker unavailable";
 
   return (
-    <div className="rounded-2xl bg-card p-4 ring-1 ring-foreground/10 sm:p-5">
+    <div className="rounded-2xl bg-card p-4 shadow-[0_1px_1px_rgb(15_23_42/0.04),0_18px_40px_-28px_rgb(30_64_175/0.35)] ring-1 ring-slate-200/90 sm:p-5 dark:shadow-none dark:ring-stone-800">
       <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <p className="flex items-center gap-2 font-medium">
           <Dot ok={health.status === "ok"} />

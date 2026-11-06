@@ -16,7 +16,21 @@ import {
   sellSimulation,
   volumeVsMcap,
 } from "./filters";
+import type { RiskConfig } from "./config";
 import { passingInputs, riskConfig, upOnlyCandles } from "./test-fixtures";
+
+/** Boundary tests keep the real thresholds. The shipped config has three rules off until 2026-10-24. */
+function rulesOn(config: RiskConfig = riskConfig): RiskConfig {
+  return {
+    ...config,
+    hard_filters: {
+      ...config.hard_filters,
+      fresh_wallets_in_top_20_max: { ...config.hard_filters.fresh_wallets_in_top_20_max, enabled: true },
+      same_source_funded_top_holders_max: { ...config.hard_filters.same_source_funded_top_holders_max, enabled: true },
+      honeypot_pattern: { ...config.hard_filters.honeypot_pattern, enabled: true },
+    },
+  };
+}
 import { ok, unavailable } from "./types";
 
 describe("mint_authority_revoked", () => {
@@ -83,19 +97,31 @@ describe("largest_non_lp_holder", () => {
 });
 
 describe("fresh_wallets", () => {
-  const max = riskConfig.hard_filters.fresh_wallets_in_top_20_max.value;
+  const enabled = rulesOn();
+  const max = enabled.hard_filters.fresh_wallets_in_top_20_max.value;
   it("passes at and below, fails just above", () => {
-    expect(freshWallets(passingInputs({ freshWalletsInTop20: ok(max) }), riskConfig).result).toBe("pass");
-    expect(freshWallets(passingInputs({ freshWalletsInTop20: ok(max + 1) }), riskConfig).result).toBe("fail");
-    expect(freshWallets(passingInputs({ freshWalletsInTop20: unavailable("helius") }), riskConfig).result).toBe("unverified");
+    expect(freshWallets(passingInputs({ freshWalletsInTop20: ok(max) }), enabled).result).toBe("pass");
+    expect(freshWallets(passingInputs({ freshWalletsInTop20: ok(max + 1) }), enabled).result).toBe("fail");
+    expect(freshWallets(passingInputs({ freshWalletsInTop20: unavailable("helius") }), enabled).result).toBe("unverified");
+  });
+  it("passes while the rule is disabled, including a missing source", () => {
+    const row = freshWallets(passingInputs({ freshWalletsInTop20: unavailable("helius") }), riskConfig);
+    expect(row.result).toBe("pass");
+    expect(row.detail).toMatch(/disabled/);
   });
 });
 
 describe("same_source_funded", () => {
-  const max = riskConfig.hard_filters.same_source_funded_top_holders_max.value;
+  const enabled = rulesOn();
+  const max = enabled.hard_filters.same_source_funded_top_holders_max.value;
   it("passes at and below, fails just above", () => {
-    expect(sameSourceFunded(passingInputs({ sameSourceFundedTopHolders: ok(max) }), riskConfig).result).toBe("pass");
-    expect(sameSourceFunded(passingInputs({ sameSourceFundedTopHolders: ok(max + 1) }), riskConfig).result).toBe("fail");
+    expect(sameSourceFunded(passingInputs({ sameSourceFundedTopHolders: ok(max) }), enabled).result).toBe("pass");
+    expect(sameSourceFunded(passingInputs({ sameSourceFundedTopHolders: ok(max + 1) }), enabled).result).toBe("fail");
+  });
+  it("passes while the rule is disabled, including a missing source", () => {
+    const row = sameSourceFunded(passingInputs({ sameSourceFundedTopHolders: unavailable("helius") }), riskConfig);
+    expect(row.result).toBe("pass");
+    expect(row.detail).toMatch(/disabled/);
   });
 });
 
@@ -115,6 +141,7 @@ describe("creator_prior_rugs", () => {
 });
 
 describe("honeypot_pattern", () => {
+  const enabled = rulesOn();
   it("fails only when up-only, low volume and few holders all hold", () => {
     const hp = passingInputs({
       candles: ok(upOnlyCandles(20)),
@@ -122,12 +149,17 @@ describe("honeypot_pattern", () => {
       marketCapUsd: ok(10_000),
       holders: ok(20),
     });
-    expect(honeypotPattern(hp, riskConfig).result).toBe("fail");
-    expect(honeypotPattern(passingInputs({ candles: ok(upOnlyCandles(20)), holders: ok(400) }), riskConfig).result).toBe("pass");
+    expect(honeypotPattern(hp, enabled).result).toBe("fail");
+    expect(honeypotPattern(passingInputs({ candles: ok(upOnlyCandles(20)), holders: ok(400) }), enabled).result).toBe("pass");
   });
   it("is unverified with too few candles or a missing source", () => {
-    expect(honeypotPattern(passingInputs({ candles: ok(upOnlyCandles(3)) }), riskConfig).result).toBe("unverified");
-    expect(honeypotPattern(passingInputs({ candles: unavailable("geckoterminal") }), riskConfig).result).toBe("unverified");
+    expect(honeypotPattern(passingInputs({ candles: ok(upOnlyCandles(3)) }), enabled).result).toBe("unverified");
+    expect(honeypotPattern(passingInputs({ candles: unavailable("geckoterminal") }), enabled).result).toBe("unverified");
+  });
+  it("passes while the rule is disabled, including missing candles", () => {
+    const row = honeypotPattern(passingInputs({ candles: unavailable("geckoterminal") }), riskConfig);
+    expect(row.result).toBe("pass");
+    expect(row.detail).toMatch(/disabled/);
   });
 });
 

@@ -22,10 +22,11 @@ const orderSchema = z
     routePlan: z
       .array(z.object({ swapInfo: z.object({ label: z.string().optional() }).passthrough().optional() }).passthrough())
       .optional(),
-    errorCode: z.string().nullable().optional(),
+    errorCode: z.union([z.string(), z.number()]).nullable().optional(),
     errorMessage: z.string().nullable().optional(),
     error: z.string().nullable().optional(),
     transaction: z.string().nullable().optional(),
+    requestId: z.string().nullable().optional(),
   })
   .passthrough();
 
@@ -44,11 +45,51 @@ export interface JupiterSwapQuote extends JupiterSellQuote {
   outputMint: string;
 }
 
+/** Unsigned swap. `transaction` is present only when Jupiter built one for `taker`. */
+export interface JupiterSwapOrder extends JupiterSwapQuote {
+  transaction: string | null;
+  requestId: string | null;
+}
+
+/** Result of POST /swap/v2/execute. Success means Jupiter confirmed the landing. */
+export interface JupiterExecuteResult {
+  status: "Success" | "Failed";
+  signature: string | null;
+  code: number | null;
+  totalInputAmount: string | null;
+  totalOutputAmount: string | null;
+  error?: string;
+}
+
 export interface JupiterProvider {
   isConfigured(): boolean;
   quoteSwap(opts: { inputMint: string; outputMint: string; amountRaw: string; slippageBps?: number }): Promise<ProviderResult<JupiterSwapQuote>>;
+  /** GET /swap/v2/order with taker. Returns a transaction for the wallet to sign. Never signs. */
+  buildSwapOrder(opts: {
+    inputMint: string;
+    outputMint: string;
+    amountRaw: string;
+    taker: string;
+    slippageBps?: number;
+  }): Promise<ProviderResult<JupiterSwapOrder>>;
+  /**
+   * POST /swap/v2/execute with a wallet-signed transaction. Never holds a private key.
+   * Landing and confirmation are Jupiter's; Success means the swap is on-chain.
+   */
+  executeSwap(opts: { signedTransaction: string; requestId: string }): Promise<ProviderResult<JupiterExecuteResult>>;
   simulateSell(opts: { mint: string; amountRaw: string }): Promise<ProviderResult<JupiterSellQuote>>;
 }
+
+const executeSchema = z
+  .object({
+    status: z.enum(["Success", "Failed"]).optional(),
+    signature: z.string().nullable().optional(),
+    code: z.number().nullable().optional(),
+    totalInputAmount: z.string().nullable().optional(),
+    totalOutputAmount: z.string().nullable().optional(),
+    error: z.string().nullable().optional(),
+  })
+  .passthrough();
 
 function impactPct(data: z.infer<typeof orderSchema>): number | null {
   if (typeof data.priceImpact === "number" && Number.isFinite(data.priceImpact)) return data.priceImpact;
@@ -74,6 +115,41 @@ export function createJupiter(deps: ProviderDeps, client?: ProviderClient): Jupi
       deps,
     );
 
+  function mapOrder(
+    d: z.infer<typeof orderSchema>,
+    opts: { inputMint: string; outputMint: string; amountRaw: string; withTransaction: boolean },
+  ): JupiterSwapOrder {
+    const labels = (d.routePlan ?? []).map((r) => r.swapInfo?.label).filter((l): l is string => Boolean(l));
+    const transaction = opts.withTransaction && d.transaction ? d.transaction : null;
+    const noRoute = Boolean(d.errorCode || d.errorMessage || d.error) || !d.outAmount || (opts.withTransaction && !transaction);
+    if (noRoute) {
+      return {
+        quoted: false,
+        priceImpactPct: null,
+        outAmountLamports: null,
+        inAmountLamports: d.inAmount ?? opts.amountRaw,
+        routeLabels: [],
+        inputMint: opts.inputMint,
+        outputMint: opts.outputMint,
+        transaction: null,
+        requestId: null,
+        reason: d.errorCode || d.errorMessage || d.error || (opts.withTransaction && !transaction) ? "error" : "no_route",
+        code: d.errorCode != null ? String(d.errorCode) : undefined,
+      };
+    }
+    return {
+      quoted: true,
+      priceImpactPct: impactPct(d),
+      outAmountLamports: d.outAmount ?? null,
+      inAmountLamports: d.inAmount ?? opts.amountRaw,
+      routeLabels: labels,
+      inputMint: opts.inputMint,
+      outputMint: opts.outputMint,
+      transaction,
+      requestId: d.requestId ?? null,
+    };
+  }
+
   return {
     isConfigured: () => Boolean(apiKey),
 
@@ -85,37 +161,43 @@ export function createJupiter(deps: ProviderDeps, client?: ProviderClient): Jupi
         cache: { parts: ["swap", inputMint, outputMint, amountRaw, String(slippageBps)], ttlSeconds: 15 },
       });
       if (!res.ok) return res;
+      const order = mapOrder(res.data, { inputMint, outputMint, amountRaw, withTransaction: false });
+      return succeed("jupiter", order, res.fromCache);
+    },
+
+    async buildSwapOrder({ inputMint, outputMint, amountRaw, taker, slippageBps = 100 }) {
+      const res = await http.request({
+        path: "/swap/v2/order",
+        query: { inputMint, outputMint, amount: amountRaw, taker, slippageBps },
+        schema: orderSchema,
+      });
+      if (!res.ok) return res;
+      return succeed("jupiter", mapOrder(res.data, { inputMint, outputMint, amountRaw, withTransaction: true }), false);
+    },
+
+    async executeSwap({ signedTransaction, requestId }) {
+      const res = await http.request({
+        path: "/swap/v2/execute",
+        method: "POST",
+        body: { signedTransaction, requestId },
+        schema: executeSchema,
+        bucket: "jupiter-execute",
+        bucketLimitPerMinute: 50,
+        timeoutMs: 60_000,
+      });
+      if (!res.ok) return res;
       const d = res.data;
-      const noRoute = Boolean(d.errorCode || d.errorMessage || d.error) || !d.outAmount;
-      if (noRoute) {
-        return succeed(
-          "jupiter",
-          {
-            quoted: false,
-            priceImpactPct: null,
-            outAmountLamports: null,
-            inAmountLamports: d.inAmount ?? amountRaw,
-            routeLabels: [],
-            inputMint,
-            outputMint,
-            reason: d.errorCode || d.errorMessage || d.error ? "error" : "no_route",
-            code: d.errorCode ?? undefined,
-          },
-          res.fromCache,
-        );
-      }
       return succeed(
         "jupiter",
         {
-          quoted: true,
-          priceImpactPct: impactPct(d),
-          outAmountLamports: d.outAmount ?? null,
-          inAmountLamports: d.inAmount ?? amountRaw,
-          routeLabels: (d.routePlan ?? []).map((r) => r.swapInfo?.label).filter((l): l is string => Boolean(l)),
-          inputMint,
-          outputMint,
+          status: d.status === "Success" ? "Success" : "Failed",
+          signature: d.signature && d.signature.length > 0 ? d.signature : null,
+          code: typeof d.code === "number" ? d.code : null,
+          totalInputAmount: d.totalInputAmount ?? null,
+          totalOutputAmount: d.totalOutputAmount ?? null,
+          error: d.error ?? undefined,
         },
-        res.fromCache,
+        false,
       );
     },
 

@@ -55,8 +55,10 @@ export interface BirdeyeTokenOverview {
   priceChange24hPct: number | null;
 }
 
+/** V3 candles use `unix_time`. `unixTime` is accepted so an older payload still parses. */
 const ohlcvItemSchema = z.object({
-  unixTime: z.number(),
+  unix_time: z.number().optional(),
+  unixTime: z.number().optional(),
   o: z.number(),
   h: z.number(),
   l: z.number(),
@@ -132,10 +134,14 @@ export function toBirdeyeType(tf: CandleTimeframe): string {
   }
 }
 
+const OHLCV_PAUSE_MS = 10 * 60 * 1000;
+
 export function createBirdeye(deps: ProviderDeps, client?: ProviderClient): BirdeyeProvider {
   const apiKey = deps.env.BIRDEYE_API_KEY;
   const configured = Boolean(apiKey);
   const notConfigured = <T>() => Promise.resolve(fail<T>("birdeye", "not_configured", "BIRDEYE_API_KEY is not set"));
+  let ohlcvPausedUntil = 0;
+  let ohlcvPauseError = "HTTP 400: Compute units usage limit exceeded";
 
   const http =
     client ??
@@ -186,16 +192,26 @@ export function createBirdeye(deps: ProviderDeps, client?: ProviderClient): Bird
 
     async getOhlcv(mint, timeframe, fromUnix, toUnix) {
       if (!configured) return notConfigured();
+      if (Date.now() < ohlcvPausedUntil) return fail("birdeye", "unavailable", ohlcvPauseError);
       const res = await http.request({
         path: "/defi/v3/ohlcv",
         query: { address: mint, type: toBirdeyeType(timeframe), time_from: fromUnix, time_to: toUnix },
         schema: envelope(ohlcvDataSchema),
         cache: { parts: ["ohlcv", mint, timeframe, fromUnix, toUnix], ttlSeconds: 30 },
       });
-      if (!res.ok) return res;
-      const candles = res.data.data.items.map((i) =>
-        candleSchema.parse({ time: i.unixTime, open: i.o, high: i.h, low: i.l, close: i.c, volume: Math.max(0, i.v ?? 0) }),
-      );
+      if (!res.ok) {
+        if (res.error?.includes("Compute units")) {
+          ohlcvPausedUntil = Date.now() + OHLCV_PAUSE_MS;
+          ohlcvPauseError = res.error;
+        }
+        return res;
+      }
+      const candles = [];
+      for (const item of res.data.data.items) {
+        const time = item.unix_time ?? item.unixTime;
+        if (time === undefined) return fail("birdeye", "invalid_response", "data.items.unix_time: expected number");
+        candles.push(candleSchema.parse({ time, open: item.o, high: item.h, low: item.l, close: item.c, volume: Math.max(0, item.v ?? 0) }));
+      }
       return succeed("birdeye", sortCandles(candles), res.fromCache);
     },
 

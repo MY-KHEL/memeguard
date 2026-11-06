@@ -20,6 +20,7 @@ export { createCache, cacheKey, type ProviderCache } from "./cache";
 export { createRateLimiter, createMemoryStore, type RateLimiter } from "./rate-limit";
 export { createProviderClient, type ProviderClient, type ProviderClientConfig, type RequestOptions } from "./client";
 export * from "./dexscreener";
+export * from "./token-rows";
 export * from "./geckoterminal";
 export * from "./birdeye";
 export * from "./helius";

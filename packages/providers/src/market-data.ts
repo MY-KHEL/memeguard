@@ -8,6 +8,9 @@ import { fail, type ProviderName, type ProviderResult } from "./types";
  * Facade over the market-data providers. Picks Birdeye when configured,
  * otherwise GeckoTerminal for candles and Helius for holders, and reports
  * which source answered so the UI can say exactly what was unavailable.
+ * An empty Birdeye candle list falls through to GeckoTerminal. A Birdeye
+ * compute-unit rejection does too, because that quota error is not a bad
+ * query. Any other Birdeye error is returned as-is.
  */
 
 export interface TokenRefForCandles {
@@ -44,8 +47,12 @@ export function createMarketData(p: {
         const toUnix = Math.floor(now() / 1000);
         const fromUnix = toUnix - TIMEFRAME_SECONDS[timeframe] * limit;
         const be = await p.birdeye.getOhlcv(token.mint, timeframe, fromUnix, toUnix);
-        if (be.ok && be.data.length > 0) return be;
-        // fall through to GeckoTerminal on failure or empty data
+        if (!be.ok) {
+          const quota = be.error?.includes("Compute units") ?? false;
+          if (!quota || !token.pairAddress) return be;
+        } else if (be.data.length > 0) {
+          return be;
+        }
       }
       if (!token.pairAddress) {
         return fail("geckoterminal", "unavailable", "no pair address known for this token yet");

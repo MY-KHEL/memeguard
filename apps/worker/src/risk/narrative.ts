@@ -1,5 +1,10 @@
-import { and, gt, ne, or, sql } from "drizzle-orm";
+import { and, ne, or, sql } from "drizzle-orm";
 import { schema, type Database } from "@meme-guard/db";
+
+/** postgres.js cannot bind a Date. The scanner retention query uses the same form. */
+export function narrativeWindowStart(since: Date): string {
+  return since.toISOString();
+}
 
 /** Lowercase, trimmed, internal spaces collapsed. Labels shorter than 2 characters do not count. */
 export function normalizeNarrativeLabel(value: string | null | undefined): string | null {
@@ -29,7 +34,13 @@ export async function countSameNamePeers(
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(schema.tokens)
-    .where(and(ne(schema.tokens.mint, mint), gt(sql`coalesce(${schema.tokens.createdAt}, ${schema.tokens.firstSeenAt})`, since), label));
+    .where(
+      and(
+        ne(schema.tokens.mint, mint),
+        sql`coalesce(${schema.tokens.createdAt}, ${schema.tokens.firstSeenAt}) > ${narrativeWindowStart(since)}::timestamptz`,
+        label,
+      ),
+    );
 
   return Number(row?.n ?? 0);
 }

@@ -54,7 +54,7 @@ function TradeRow({ candidate }: { candidate: TradeCandidate }) {
       </p>
       <div className="mt-3">
         {tradable ? (
-          <PaperBuyForm mint={c.mint} symbol={c.symbol} />
+          <PaperBuyForm mint={c.mint} symbol={c.symbol} marketCapUsd={c.marketCapUsd} scoreBand={c.band} />
         ) : (
           <p className="text-xs text-muted-foreground">Verdict flipped to {liveVerdict}. Not tradable.</p>
         )}

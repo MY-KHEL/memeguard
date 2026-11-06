@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { looksLikeMint, type TokenDetail } from "@meme-guard/shared-types";
+import { looksLikeMint, type ScoreBand, type TokenDetail } from "@meme-guard/shared-types";
 import { ExternalLinks } from "@/components/external-links";
 import { CandlesPanel } from "@/components/token/candles-panel";
 import { HoldersPanel } from "@/components/token/holders-panel";
@@ -11,6 +11,7 @@ import { LiveMarket, LivePrice } from "@/components/token/live-stats";
 import { LiveVerdictBadge, LiveTradeGate } from "@/components/token/live-verdict";
 import { fmtAge, fmtNumber, fmtPrice, fmtUsd, shortAddress } from "@/lib/format";
 import { loadTokenDetail } from "@/lib/token-detail";
+import { latestRisk } from "@/lib/trading/execute";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,8 @@ export default async function TokenDetailPage({ params }: PageProps<"/explore/[m
   if (!looksLikeMint(mint)) notFound();
   const token = await loadTokenDetail(mint);
   if (!token) notFound();
+  const risk = await latestRisk(mint);
+  const scoreBand = (risk?.scoreBreakdown as { band?: ScoreBand } | null)?.band ?? null;
 
   return (
     <article className="flex flex-col gap-6">
@@ -38,14 +41,14 @@ export default async function TokenDetailPage({ params }: PageProps<"/explore/[m
       </nav>
 
       <header className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           {token.imageUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- remote hosts vary per token
             <img src={token.imageUrl} alt="" width={48} height={48} className="h-12 w-12 rounded-full bg-black/5 object-cover" />
           ) : (
             <span className="inline-block h-12 w-12 rounded-full bg-black/10 dark:bg-white/10" aria-hidden />
           )}
-          <div>
+          <div className="min-w-0">
             <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-tight">
               {token.symbol ?? shortAddress(mint)}
               <LiveVerdictBadge mint={mint} verdict={token.verdict} score={token.riskScore} />
@@ -101,11 +104,21 @@ export default async function TokenDetailPage({ params }: PageProps<"/explore/[m
         />
       ) : null}
 
-      <LiveTradeGate mint={mint} symbol={token.symbol} verdict={token.verdict} priceChange1hPct={token.priceChange1hPct} />
+      <section className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(20rem,1fr)] lg:items-stretch">
+        <CandlesPanel mint={mint} />
+        <div className="min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100vh-5rem)] lg:overflow-y-auto">
+          <LiveTradeGate
+            mint={mint}
+            symbol={token.symbol}
+            verdict={token.verdict}
+            priceChange1hPct={token.priceChange1hPct}
+            marketCapUsd={token.marketCapUsd}
+            scoreBand={scoreBand}
+          />
+        </div>
+      </section>
 
       <RiskCard mint={mint} />
-
-      <CandlesPanel mint={mint} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <HoldersPanel mint={mint} />
@@ -134,7 +147,7 @@ function Stat({
 }) {
   const toneClass = tone === "good" ? "text-emerald-600 dark:text-emerald-400" : tone === "bad" ? "text-red-600 dark:text-red-400" : "";
   return (
-    <div className="rounded-2xl bg-card p-3 ring-1 ring-foreground/10">
+    <div className="rounded-2xl bg-card p-3 shadow-[0_1px_1px_rgb(15_23_42/0.04),0_18px_40px_-28px_rgb(30_64_175/0.35)] ring-1 ring-slate-200/90 dark:shadow-none dark:ring-stone-800">
       <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</p>
       <p className={`mt-1 font-mono text-sm ${toneClass}`} suppressHydrationWarning={suppressHydrationWarning}>
         {value}
@@ -147,12 +160,13 @@ function Stat({
 function SnapshotsPanel({ snapshots }: { snapshots: TokenDetail["snapshots"] }) {
   const recent = [...snapshots].reverse().slice(0, 12);
   return (
-    <section className="rounded-2xl bg-card p-4 ring-1 ring-foreground/10">
+    <section className="rounded-2xl bg-card p-4 shadow-[0_1px_1px_rgb(15_23_42/0.04),0_18px_40px_-28px_rgb(30_64_175/0.35)] ring-1 ring-slate-200/90 dark:shadow-none dark:ring-stone-800">
       <h2 className="mb-3 text-sm font-medium">Recent scanner snapshots</h2>
       {recent.length === 0 ? (
         <p className="text-sm text-muted-foreground">No snapshots yet. The scanner refreshes tracked coins every cycle.</p>
       ) : (
-        <table className="w-full text-xs">
+        <div className="max-w-full overflow-x-auto">
+        <table className="w-full min-w-[22rem] text-xs">
           <thead className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
             <tr>
               <th className="py-1 font-medium">Time</th>
@@ -174,6 +188,7 @@ function SnapshotsPanel({ snapshots }: { snapshots: TokenDetail["snapshots"] }) 
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </section>
   );

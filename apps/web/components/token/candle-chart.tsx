@@ -1,17 +1,20 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   CandlestickSeries,
   ColorType,
   createChart,
+  createSeriesMarkers,
   HistogramSeries,
   type IChartApi,
   type ISeriesApi,
+  type SeriesMarker,
   type UTCTimestamp,
 } from "lightweight-charts";
 import type { Candle } from "@meme-guard/shared-types";
 import { fmtPrice } from "@/lib/format";
+import { markerTime } from "@/lib/trading/chart-marks";
 
 function toPrice(c: Candle) {
   return { time: c.time as UTCTimestamp, open: c.open, high: c.high, low: c.low, close: c.close };
@@ -44,20 +47,30 @@ function lastBarOnly(prev: Candle[], next: Candle[]): boolean {
  * lightweight-charts needs a real DOM. History replaces via setData; live
  * ticks only update the last bar.
  */
+export interface ChartLevel {
+  priceUsd: number;
+  at: string | null;
+}
+
 export default function CandleChart({
   candles,
-  height = 360,
+  height = 480,
   secondsVisible = false,
+  entry = null,
+  exit = null,
 }: {
   candles: Candle[];
   height?: number;
   secondsVisible?: boolean;
+  entry?: ChartLevel | null;
+  exit?: ChartLevel | null;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const priceRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volumeRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const prevRef = useRef<Candle[]>([]);
+  const [chartReady, setChartReady] = useState(0);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -95,6 +108,7 @@ export default function CandleChart({
     priceRef.current = priceSeries;
     volumeRef.current = volumeSeries;
     prevRef.current = [];
+    setChartReady((n) => n + 1);
 
     return () => {
       chart.remove();
@@ -126,6 +140,67 @@ export default function CandleChart({
     }
     prevRef.current = candles;
   }, [candles]);
+
+  useEffect(() => {
+    const series = priceRef.current;
+    if (!series) return;
+    const lines = [
+      entry && entry.priceUsd > 0
+        ? series.createPriceLine({
+            price: entry.priceUsd,
+            color: "#2563eb",
+            lineWidth: 2,
+            lineStyle: 2,
+            axisLabelVisible: true,
+            title: "Entry",
+          })
+        : null,
+      exit && exit.priceUsd > 0
+        ? series.createPriceLine({
+            price: exit.priceUsd,
+            color: "#e11d48",
+            lineWidth: 2,
+            lineStyle: 2,
+            axisLabelVisible: true,
+            title: "Exit",
+          })
+        : null,
+    ];
+    return () => {
+      for (const line of lines) {
+        if (line) series.removePriceLine(line);
+      }
+    };
+  }, [entry?.priceUsd, entry?.at, exit?.priceUsd, exit?.at, chartReady]);
+
+  useEffect(() => {
+    const series = priceRef.current;
+    if (!series) return;
+    const markers: SeriesMarker<UTCTimestamp>[] = [];
+    const entryTime = markerTime(candles, entry?.at ?? null);
+    const exitTime = markerTime(candles, exit?.at ?? null);
+    if (entryTime !== null) {
+      markers.push({ time: entryTime as UTCTimestamp, position: "belowBar" as const, color: "#2563eb", shape: "arrowUp" as const, text: "Entry" });
+    }
+    if (exitTime !== null) {
+      markers.push({ time: exitTime as UTCTimestamp, position: "aboveBar" as const, color: "#e11d48", shape: "arrowDown" as const, text: "Exit" });
+    }
+    markers.sort((a, b) => Number(a.time) - Number(b.time));
+    if (markers.length === 2 && markers[0]!.time === markers[1]!.time) {
+      markers.splice(0, 2, {
+        time: markers[0]!.time,
+        position: "inBar",
+        color: "#2563eb",
+        shape: "circle",
+        text: "Entry · Exit",
+      });
+    }
+    if (markers.length === 0) return;
+    const plugin = createSeriesMarkers(series, markers);
+    return () => {
+      plugin.detach();
+    };
+  }, [candles, entry?.at, exit?.at, chartReady]);
 
   return <div ref={containerRef} style={{ height }} className="w-full" />;
 }

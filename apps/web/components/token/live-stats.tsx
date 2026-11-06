@@ -61,7 +61,7 @@ export function LiveMarket({
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-2xl bg-card p-3 ring-1 ring-foreground/10">
+    <div className="rounded-2xl bg-card p-3 shadow-[0_1px_1px_rgb(15_23_42/0.04),0_18px_40px_-28px_rgb(30_64_175/0.35)] ring-1 ring-slate-200/90 dark:shadow-none dark:ring-stone-800">
       <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</p>
       <p className="mt-1 font-mono text-sm">{value}</p>
     </div>

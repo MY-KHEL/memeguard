@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRugCheck, isBondingCurveMarket, normaliseRugCheckReport } from "./rugcheck";
+import { createRugCheck, isBondingCurveMarket, isNonCirculatingAccount, normaliseRugCheckReport } from "./rugcheck";
 import { jsonResponse, testDeps } from "./test-utils";
 
 const fixture = {
@@ -44,6 +44,41 @@ describe("rugcheck", () => {
     expect(n.onBondingCurve).toBe(false);
     expect(n.bundledClusterSupplyPct).toBe(25);
     expect(n.creatorTokenCount).toBe(3);
+  });
+
+  it("drops labeled burn, launchpad, and exchange wallets from concentration and keeps the creator", () => {
+    const n = normaliseRugCheckReport({
+      ...fixture,
+      topHolders: [
+        { address: "BURN_TA", owner: "BURN", pct: 50, uiAmount: 500, insider: false },
+        { address: "CEX_TA", owner: "CEX", pct: 20, uiAmount: 200, insider: false },
+        { address: "PAD_TA", owner: "PAD", pct: 12, uiAmount: 120, insider: false },
+        { address: "DEV_TA", owner: "DEV", pct: 8, uiAmount: 80, insider: false },
+        { address: "PLAIN_TA", owner: "PLAIN", pct: 30, uiAmount: 300, insider: false },
+        { address: "H1", owner: "W1", pct: 4.2, uiAmount: 42, insider: false },
+      ],
+      knownAccounts: {
+        ...fixture.knownAccounts,
+        BURN: { name: "Incinerator", type: "" },
+        CEX: { name: "Binance", type: "CEX" },
+        PAD: { name: "Pump Fun", type: "" },
+        DEV: { name: "Creator", type: "CREATOR" },
+      },
+    });
+    expect(n.topHolders.find((h) => h.owner === "BURN")?.isLp).toBe(true);
+    expect(n.topHolders.find((h) => h.owner === "CEX")?.isLp).toBe(true);
+    expect(n.topHolders.find((h) => h.owner === "PAD")?.isLp).toBe(true);
+    expect(n.topHolders.find((h) => h.owner === "DEV")?.isLp).toBe(false);
+    expect(n.topHolders.find((h) => h.owner === "PLAIN")?.isLp).toBe(false);
+    expect(n.largestNonLpHolderPct).toBe(30);
+    expect(n.top5Pct).toBe(30 + 8 + 4.2);
+  });
+
+  it("recognises RugCheck labels and leaves unlabeled wallets alone", () => {
+    expect(isNonCirculatingAccount({ name: "Incinerator", type: "" })).toBe(true);
+    expect(isNonCirculatingAccount({ name: "Binance", type: "CEX" })).toBe(true);
+    expect(isNonCirculatingAccount({ name: "Creator", type: "CREATOR" })).toBe(false);
+    expect(isNonCirculatingAccount(undefined)).toBe(false);
   });
 
   it("treats pump_fun (not pump_fun_amm) as a bonding curve", () => {

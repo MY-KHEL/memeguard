@@ -11,6 +11,7 @@ import { VerdictBadge } from "@/components/verdict-badge";
 import { useWatchMintsStable, useLiveToken } from "@/lib/live";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const REFRESH_MS = 120_000;
 
@@ -135,7 +136,7 @@ export function ExploreTable() {
   };
 
   return (
-    <section className="flex flex-col gap-4">
+    <section className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Explore</h1>
@@ -149,7 +150,7 @@ export function ExploreTable() {
           <button
             type="button"
             onClick={() => setPaused((p) => !p)}
-            className="min-h-8 rounded-lg border border-border px-2 py-1 hover:bg-muted"
+            className="min-h-10 rounded-lg border border-border bg-card px-3 font-sans shadow-sm hover:bg-muted dark:border-stone-700 dark:shadow-none dark:hover:bg-stone-800"
             aria-pressed={paused}
           >
             {paused ? "Resume live" : "Pause live"}
@@ -157,44 +158,54 @@ export function ExploreTable() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-3">
         <Input
           type="search"
           value={searchDraft}
           onChange={(e) => setSearchDraft(e.target.value)}
           placeholder="Search name, ticker or paste a contract address"
-          className="min-w-0 w-full flex-1 sm:min-w-64"
+          className="w-full min-w-0 basis-full"
           aria-label="Search coins"
         />
-        <select
-          value={query.launchpad ?? ""}
-          onChange={(e) => setParams({ launchpad: e.target.value || undefined })}
-          className="min-h-9 rounded-lg border border-border bg-transparent px-2 py-2 text-sm"
-          aria-label="Launchpad"
+        <Select
+          items={[{ value: "ALL", label: "All launchpads" }, ...LAUNCHPADS.map((l) => ({ value: l, label: l }))]}
+          value={query.launchpad ?? "ALL"}
+          onValueChange={(value) => setParams({ launchpad: !value || value === "ALL" ? undefined : value })}
         >
-          <option value="">All launchpads</option>
-          {LAUNCHPADS.map((l) => (
-            <option key={l} value={l}>
-              {l}
-            </option>
-          ))}
-        </select>
-        <select
-          value={query.verdict ?? ""}
-          onChange={(e) => setParams({ verdict: e.target.value || undefined })}
-          className="min-h-9 rounded-lg border border-border bg-transparent px-2 py-2 text-sm"
-          aria-label="Verdict"
+          <SelectTrigger aria-label="Launchpad" className="w-full min-w-0 sm:w-auto sm:min-w-40">
+            <SelectValue placeholder="All launchpads" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">All launchpads</SelectItem>
+            {LAUNCHPADS.map((l) => (
+              <SelectItem key={l} value={l}>
+                {l}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          items={[{ value: "ALL", label: "All verdicts" }, ...VERDICTS.map((v) => ({ value: v, label: v }))]}
+          value={query.verdict ?? "ALL"}
+          onValueChange={(value) => setParams({ verdict: !value || value === "ALL" ? undefined : value })}
         >
-          <option value="">All verdicts</option>
-          {VERDICTS.map((v) => (
-            <option key={v} value={v}>
-              {v}
-            </option>
-          ))}
-        </select>
-        <NumberFilter key={`liq:${query.minLiquidity ?? ""}`} label="Min liq $" value={query.minLiquidity} onChange={(v) => setParams({ minLiquidity: v })} />
-        <NumberFilter key={`vol:${query.minVolume24h ?? ""}`} label="Min vol 24h $" value={query.minVolume24h} onChange={(v) => setParams({ minVolume24h: v })} />
-        <NumberFilter key={`age:${query.maxAgeHours ?? ""}`} label="Max age h" value={query.maxAgeHours} onChange={(v) => setParams({ maxAgeHours: v })} />
+          <SelectTrigger aria-label="Verdict" className="w-full min-w-0 sm:w-auto sm:min-w-40">
+            <SelectValue placeholder="All verdicts" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="ALL">All verdicts</SelectItem>
+            {VERDICTS.map((v) => (
+              <SelectItem key={v} value={v}>
+                {v}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <div className="grid w-full basis-full grid-cols-1 gap-3 sm:grid-cols-3">
+          <NumberFilter key={`liq:${query.minLiquidity ?? ""}`} label="Min liq $" value={query.minLiquidity} onChange={(v) => setParams({ minLiquidity: v })} />
+          <NumberFilter key={`vol:${query.minVolume24h ?? ""}`} label="Min vol 24h $" value={query.minVolume24h} onChange={(v) => setParams({ minVolume24h: v })} />
+          <NumberFilter key={`age:${query.maxAgeHours ?? ""}`} label="Max age h" value={query.maxAgeHours} onChange={(v) => setParams({ maxAgeHours: v })} />
+        </div>
         {hasFilters(query) ? (
           <button
             type="button"
@@ -222,12 +233,12 @@ export function ExploreTable() {
         </div>
       ) : null}
 
-      <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+      <div className="max-w-full overflow-x-auto rounded-2xl bg-card shadow-[0_1px_1px_rgb(15_23_42/0.04),0_18px_40px_-28px_rgb(30_64_175/0.35)] ring-1 ring-slate-200/90 dark:shadow-none dark:ring-stone-800">
         <table className="w-full min-w-[880px] text-sm">
-          <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+          <thead className="bg-slate-50 text-left font-sans text-xs uppercase tracking-wide text-slate-500 dark:bg-stone-900 dark:text-stone-400">
             <tr>
-              <th className="px-3 py-2 font-medium">Coin</th>
-              <th className="px-3 py-2 font-medium">Verdict</th>
+              <th className="px-4 py-3.5 font-medium">Coin</th>
+              <th className="px-4 py-3.5 font-medium">Verdict</th>
               <SortHeader label="Price" />
               {TOKEN_SORTS.filter((s) => s !== "first_seen").map((s) => (
                 <SortHeader key={s} label={SORT_LABELS[s]} active={query.sort === s} dir={query.dir} onClick={() => toggleSort(s)} />
@@ -278,21 +289,20 @@ function NumberFilter({ label, value, onChange }: { label: string; value: number
   // Parent passes a key derived from `value`, so this remounts when the URL changes.
   const [draft, setDraft] = useState(value?.toString() ?? "");
   return (
-    <label className="flex items-center gap-1 text-xs text-muted-foreground">
-      {label}
-      <input
-        type="number"
-        min={0}
-        inputMode="decimal"
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => onChange(draft === "" ? undefined : Number(draft))}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") onChange(draft === "" ? undefined : Number(draft));
-        }}
-        className="h-8 w-24 rounded-lg border border-input bg-transparent px-2 text-sm"
-      />
-    </label>
+    <input
+      type="number"
+      min={0}
+      inputMode="decimal"
+      aria-label={label}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => onChange(draft === "" ? undefined : Number(draft))}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") onChange(draft === "" ? undefined : Number(draft));
+      }}
+      placeholder={label}
+      className="h-10 w-full min-w-0 rounded-lg border border-border bg-card px-3 font-sans text-sm text-foreground shadow-sm placeholder:text-muted-foreground dark:border-stone-700 dark:shadow-none"
+    />
   );
 }
 
@@ -304,7 +314,7 @@ function SortHeader({ label, active, dir, onClick }: { label: string; active?: b
     </span>
   );
   return (
-    <th className="px-3 py-2 font-medium">
+    <th className="px-4 py-3.5 font-sans font-medium">
       {onClick ? (
         <button type="button" onClick={onClick} className={`hover:text-foreground ${active ? "text-foreground" : ""}`}>
           {content}
@@ -321,8 +331,8 @@ function Row({ token }: { token: TokenListItem }) {
   const change = t.priceChange1hPct;
   const changeClass = change === null ? "text-zinc-500" : change >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400";
   return (
-    <tr className="border-t border-border/80 hover:bg-muted/40">
-      <td className="px-3 py-2">
+    <tr className="border-t border-slate-100 hover:bg-blue-50/70 dark:border-stone-800 dark:hover:bg-stone-900/60">
+      <td className="px-4 py-3.5">
         <Link href={`/explore/${t.mint}`} className="flex items-center gap-2">
           {t.imageUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- remote hosts vary per token; not worth whitelisting
@@ -339,19 +349,19 @@ function Row({ token }: { token: TokenListItem }) {
           </span>
         </Link>
       </td>
-      <td className="px-3 py-2">
+      <td className="px-4 py-3.5">
         <VerdictBadge verdict={t.verdict} score={t.riskScore} />
       </td>
-      <td className="px-3 py-2 font-mono text-xs">{fmtPrice(t.priceUsd)}</td>
-      <td className="px-3 py-2 font-mono text-xs">{fmtUsd(t.marketCapUsd)}</td>
-      <td className="px-3 py-2 font-mono text-xs">{fmtUsd(t.volume24hUsd)}</td>
-      <td className="px-3 py-2 font-mono text-xs">{fmtUsd(t.liquidityUsd)}</td>
-      <td className="px-3 py-2 font-mono text-xs">{fmtAge(t.createdAt)}</td>
-      <td className={`px-3 py-2 font-mono text-xs ${changeClass}`}>{fmtPct(change)}</td>
-      <td className="px-3 py-2 font-mono text-xs text-muted-foreground" title={t.firstSeenAt}>
+      <td className="px-4 py-3.5 font-sans text-sm tabular-nums">{fmtPrice(t.priceUsd)}</td>
+      <td className="px-4 py-3.5 font-sans text-sm tabular-nums">{fmtUsd(t.marketCapUsd)}</td>
+      <td className="px-4 py-3.5 font-sans text-sm tabular-nums">{fmtUsd(t.volume24hUsd)}</td>
+      <td className="px-4 py-3.5 font-sans text-sm tabular-nums">{fmtUsd(t.liquidityUsd)}</td>
+      <td className="px-4 py-3.5 font-sans text-sm tabular-nums">{fmtAge(t.createdAt)}</td>
+      <td className={`px-4 py-3.5 font-sans text-sm tabular-nums ${changeClass}`}>{fmtPct(change)}</td>
+      <td className="px-4 py-3.5 font-sans text-sm text-muted-foreground tabular-nums" title={t.firstSeenAt}>
         {fmtAge(t.firstSeenAt)} ago
       </td>
-      <td className="px-3 py-2">
+      <td className="px-4 py-3.5">
         <ExternalLinks mint={t.mint} pairAddress={t.pairAddress} compact />
       </td>
     </tr>

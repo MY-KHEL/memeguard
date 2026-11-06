@@ -99,6 +99,14 @@ export interface HeliusFirstTx {
   fundingSource: string | null;
 }
 
+const fundedBySchema = z
+  .object({
+    funder: z.string(),
+    signature: z.string(),
+    timestamp: z.number().nullable().optional(),
+  })
+  .passthrough();
+
 export interface HeliusSwap {
   signature: string;
   timestamp: number | null;
@@ -202,15 +210,21 @@ export function createHelius(deps: ProviderDeps, client?: ProviderClient): Heliu
     async getFirstTransaction(address) {
       if (!configured) return notConfigured();
       const res = await api.request({
-        path: `/v0/addresses/${address}/transactions`,
-        query: { "api-key": apiKey, "sort-order": "asc", limit: 1 },
-        schema: enhancedTxArraySchema,
-        cache: { parts: ["first-tx", address], ttlSeconds: 86_400 },
+        path: `/v1/wallet/${address}/funded-by`,
+        query: { "api-key": apiKey },
+        schema: fundedBySchema,
+        cache: { parts: ["funded-by", address], ttlSeconds: 86_400 },
+        notFoundStatuses: [404],
       });
-      if (!res.ok) return res;
-      const tx = res.data[0];
-      if (!tx) return succeed("helius", null, res.fromCache);
-      return succeed("helius", { signature: tx.signature, timestamp: tx.timestamp ?? null, fundingSource: fundingSourceFromTx(tx, address) }, res.fromCache);
+      if (!res.ok) {
+        if (res.reason === "not_found") return succeed("helius", null, false);
+        return res;
+      }
+      return succeed(
+        "helius",
+        { signature: res.data.signature, timestamp: res.data.timestamp ?? null, fundingSource: res.data.funder },
+        res.fromCache,
+      );
     },
 
     async getSwaps(address, mint) {
@@ -247,11 +261,6 @@ const enhancedTxSchema = z
   })
   .passthrough();
 const enhancedTxArraySchema = z.array(enhancedTxSchema);
-
-export function fundingSourceFromTx(tx: z.infer<typeof enhancedTxSchema>, address: string): string | null {
-  const inbound = (tx.nativeTransfers ?? []).find((t) => t.toUserAccount === address && t.fromUserAccount && t.fromUserAccount !== address);
-  return inbound?.fromUserAccount ?? null;
-}
 
 export function swapSide(tx: z.infer<typeof enhancedTxSchema>, mint: string): "buy" | "sell" | "unknown" {
   const transfers = tx.tokenTransfers ?? [];

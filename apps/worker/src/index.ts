@@ -156,6 +156,7 @@ const alerts = createAlertWorker({
   bus: liveBus,
   log: log.child({ module: "alerts" }),
   intervalMs: env.ALERT_INTERVAL_MS,
+  env,
 });
 
 const server = startHealthServer(env.WORKER_PORT, {

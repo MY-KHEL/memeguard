@@ -99,6 +99,7 @@ export function largestNonLpHolder(inputs: RiskInputs, config: RiskConfig): Rule
 
 export function freshWallets(inputs: RiskInputs, config: RiskConfig): RuleResult {
   const filter = config.hard_filters.fresh_wallets_in_top_20_max;
+  if (!filter.enabled) return pass("fresh_wallets", "disabled", filter.value, filter.source, "rule disabled in config");
   return fromField(inputs.freshWalletsInTop20, "fresh_wallets", filter.value, filter.source, (value) =>
     value <= filter.value
       ? { value, threshold: filter.value, result: "pass" }
@@ -108,6 +109,7 @@ export function freshWallets(inputs: RiskInputs, config: RiskConfig): RuleResult
 
 export function sameSourceFunded(inputs: RiskInputs, config: RiskConfig): RuleResult {
   const filter = config.hard_filters.same_source_funded_top_holders_max;
+  if (!filter.enabled) return pass("same_source_funded", "disabled", filter.value, filter.source, "rule disabled in config");
   return fromField(inputs.sameSourceFundedTopHolders, "same_source_funded", filter.value, filter.source, (value) =>
     value <= filter.value
       ? { value, threshold: filter.value, result: "pass" }

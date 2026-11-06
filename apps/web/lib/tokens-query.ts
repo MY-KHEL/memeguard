@@ -118,7 +118,23 @@ function decodeCursor(cursor: string): { value: string | null; mint: string } | 
   }
 }
 
-export async function listTokens(db: Database, q: TokenListQuery, now = new Date()): Promise<TokenListResponse> {
+/** A pasted contract is a request for that mint. List filters stay on name and ticker search. */
+export function exploreListQuery(q: TokenListQuery): TokenListQuery {
+  const term = q.q?.trim();
+  if (!term || !looksLikeMint(term)) return q;
+  return {
+    ...q,
+    q: term,
+    minLiquidity: undefined,
+    minVolume24h: undefined,
+    maxAgeHours: undefined,
+    launchpad: undefined,
+    verdict: undefined,
+  };
+}
+
+export async function listTokens(db: Database, input: TokenListQuery, now = new Date()): Promise<TokenListResponse> {
+  const q = exploreListQuery(input);
   const where: SQL[] = [];
 
   if (q.q) {

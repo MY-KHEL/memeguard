@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { MenuIcon } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { LiveStatus } from "@/lib/live";
 import { cn } from "@/lib/utils";
 
@@ -49,7 +50,7 @@ function NavLinks({ onNavigate, stacked }: { onNavigate?: () => void; stacked?: 
 
 export function DesktopNav() {
   return (
-    <div className="hidden lg:block">
+    <div className="hidden min-w-0 xl:block">
       <NavLinks />
     </div>
   );
@@ -59,17 +60,21 @@ export function MobileNav() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button type="button" variant="ghost" size="icon-sm" className="lg:hidden" aria-label="Open menu" onClick={() => setOpen(true)}>
-        <MenuIcon />
+      <Button type="button" variant="ghost" size="icon" className="size-10 shrink-0 xl:hidden" aria-label="Open menu" onClick={() => setOpen(true)}>
+        <MenuIcon className="size-5" />
       </Button>
       <Sheet open={open} onOpenChange={setOpen}>
       <SheetContent side="left" className="w-[min(100%,20rem)] p-0">
         <SheetHeader className="border-b border-border px-4 py-4">
           <SheetTitle className="text-base tracking-tight">Meme Guard</SheetTitle>
         </SheetHeader>
-        <div className="flex flex-col gap-6 p-4">
+        <div className="flex flex-col gap-6 overflow-y-auto p-4">
           <NavLinks stacked onNavigate={() => setOpen(false)} />
           <LiveStatus />
+          <div className="sm:hidden">
+            <p className="mb-2 text-xs text-muted-foreground">Color theme</p>
+            <ThemeToggle />
+          </div>
         </div>
       </SheetContent>
     </Sheet>

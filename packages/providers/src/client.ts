@@ -25,6 +25,8 @@ export interface RequestOptions<T> {
   /** Rate limit bucket (defaults to provider name) and optional per-bucket limit. */
   bucket?: string;
   bucketLimitPerMinute?: number;
+  /** Overrides the provider client's default timeout for this request. */
+  timeoutMs?: number;
   notFoundStatuses?: number[];
 }
 
@@ -76,7 +78,7 @@ export function createProviderClient(config: ProviderClientConfig, deps: Provide
         method: opts.method,
         headers: { ...config.defaultHeaders, ...opts.headers },
         body: opts.body,
-        timeoutMs: config.timeoutMs,
+        timeoutMs: opts.timeoutMs ?? config.timeoutMs,
         fetchImpl: deps.fetchImpl,
         notFoundStatuses: opts.notFoundStatuses,
       });

@@ -5,12 +5,14 @@ import { useEffect, useRef, useState } from "react";
 import { applyLiveCandle, applyTickToCandles, TIMEFRAME_SECONDS } from "@meme-guard/providers/candles";
 import { CANDLE_TIMEFRAMES, type CandleTimeframe, type CandlesResponse } from "@meme-guard/shared-types";
 import { api, ApiError } from "@/lib/api-client";
+import { fmtPrice } from "@/lib/format";
 import { useLive, useWatchMintsStable } from "@/lib/live";
+import { usePaperChartMarks } from "@/lib/paper-position";
 import { ProviderNotice } from "./provider-notice";
 
 const CandleChart = dynamic(() => import("./candle-chart"), {
   ssr: false,
-  loading: () => <div className="h-[360px] animate-pulse rounded bg-black/5 dark:bg-white/5" />,
+  loading: () => <div className="h-[480px] animate-pulse rounded bg-black/5 dark:bg-white/5" />,
 });
 
 const REFRESH_MS = 30_000;
@@ -22,6 +24,9 @@ export function CandlesPanel({ mint }: { mint: string }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [tick, setTick] = useState(0);
   const { ticks, candles, watchChart, setBirdeyeChart } = useLive();
+  const marks = usePaperChartMarks(mint);
+  const entry = marks?.entryPriceUsd ? { priceUsd: marks.entryPriceUsd, at: marks.entryAt } : null;
+  const exit = marks?.exitPriceUsd ? { priceUsd: marks.exitPriceUsd, at: marks.exitAt } : null;
   useWatchMintsStable([mint]);
   const live = ticks[mint];
   const liveRef = useRef(live);
@@ -115,10 +120,10 @@ export function CandlesPanel({ mint }: { mint: string }) {
   }, [live?.priceUsd, live?.ts, tf, historySource]);
 
   return (
-    <section className="rounded-2xl bg-card p-4 ring-1 ring-foreground/10">
-      <div className="mb-3 flex items-center justify-between gap-3">
+    <section className="rounded-2xl bg-card p-4 shadow-[0_1px_1px_rgb(15_23_42/0.04),0_18px_40px_-28px_rgb(30_64_175/0.35)] ring-1 ring-slate-200/90 dark:shadow-none dark:ring-stone-800">
+      <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="text-sm font-medium">Price</h2>
-        <div className="flex items-center gap-1" role="tablist" aria-label="Timeframe">
+        <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Timeframe">
           {CANDLE_TIMEFRAMES.map((t) => (
             <button
               key={t}
@@ -135,7 +140,7 @@ export function CandlesPanel({ mint }: { mint: string }) {
       </div>
 
       {state.kind === "loading" ? (
-        <div className="h-[360px] animate-pulse rounded bg-black/5 dark:bg-white/5" />
+        <div className="h-[480px] animate-pulse rounded bg-black/5 dark:bg-white/5" />
       ) : state.kind === "error" ? (
         <ProviderNotice title="Chart unavailable" detail={state.message} onRetry={() => setTick((n) => n + 1)} />
       ) : !state.res.ok ? (
@@ -148,8 +153,10 @@ export function CandlesPanel({ mint }: { mint: string }) {
         <ProviderNotice title="No candles yet" detail={`${state.res.source} has no ${tf} history for this pair yet. Try a smaller timeframe or check back shortly.`} />
       ) : (
         <>
-          <CandleChart candles={state.res.data} secondsVisible={tf === "1m"} />
+          <CandleChart candles={state.res.data} secondsVisible={tf === "1m"} entry={entry} exit={exit} />
           <p className="mt-2 text-right font-mono text-[11px] text-muted-foreground">
+            {entry ? `Entry ${fmtPrice(entry.priceUsd)} · ` : ""}
+            {exit ? `Exit ${fmtPrice(exit.priceUsd)} · ` : ""}
             {state.res.data.length} candles · {state.res.source}
             {state.res.fromCache ? " · cached" : ""} · {new Date(state.res.fetchedAt).toLocaleTimeString()}
           </p>

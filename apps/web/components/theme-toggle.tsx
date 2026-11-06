@@ -52,7 +52,7 @@ export function ThemeToggle() {
             }}
             className={cn(
               "flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors",
-              selected && "bg-background text-foreground shadow-sm",
+              selected && "bg-card text-foreground shadow-sm dark:bg-background",
             )}
           >
             <Icon className="size-3.5" />

@@ -91,7 +91,7 @@ export function RiskCard({ mint }: { mint: string }) {
         {report.pending ? "" : ` · evaluated ${new Date(report.evaluatedAt).toLocaleString()}`}
       </p>
 
-      <div className="overflow-x-auto">
+      <div className="-mx-1 max-w-full overflow-x-auto">
       <table className="w-full min-w-[28rem] text-xs">
         <thead className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
           <tr>

@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { CalibrationReport } from "@meme-guard/shared-types";
 import { api, ApiError } from "@/lib/api-client";
+import { pnlClass } from "@/lib/trading/live-mark";
 
 export function CalibrationClient() {
   const [report, setReport] = useState<CalibrationReport | null>(null);
@@ -45,7 +46,9 @@ export function CalibrationClient() {
           <tr key={r.band}>
             <td className="px-3 py-1.5 font-mono text-xs">{r.band}</td>
             <td className="px-3 py-1.5 text-right">{r.pass}</td>
-            <td className="px-3 py-1.5 text-right">{r.avgReturnPct === null ? "—" : `${r.avgReturnPct.toFixed(1)}%`}</td>
+            <td className={`px-3 py-1.5 text-right font-mono ${pnlClass(r.avgReturnPct)}`}>
+              {r.avgReturnPct === null ? "—" : `${r.avgReturnPct > 0 ? "+" : ""}${r.avgReturnPct.toFixed(1)}%`}
+            </td>
           </tr>
         ))}
       </Table>
@@ -67,7 +70,7 @@ function Table({ title, children, empty }: { title: string; children: ReactNode;
   return (
     <section>
       <h2 className="mb-2 text-sm font-medium">{title}</h2>
-      <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+      <div className="overflow-x-auto rounded-2xl bg-card shadow-[0_1px_1px_rgb(15_23_42/0.04),0_18px_40px_-28px_rgb(30_64_175/0.35)] ring-1 ring-slate-200/90 dark:shadow-none dark:ring-stone-800">
         {empty ? (
           <p className="p-3 text-xs text-muted-foreground">{empty}</p>
         ) : (

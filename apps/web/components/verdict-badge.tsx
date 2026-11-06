@@ -22,7 +22,17 @@ const STYLES: Record<Verdict, { variant: "default" | "destructive" | "outline"; 
 export function VerdictBadge({ verdict, score }: { verdict: Verdict; score?: number | null }) {
   const s = STYLES[verdict];
   return (
-    <Badge variant={s.variant} title={s.title} className="font-mono tracking-wide">
+    <Badge
+      variant={s.variant}
+      title={s.title}
+      className={
+        verdict === "PASS"
+          ? "bg-emerald-700 font-sans tracking-wide text-white dark:bg-emerald-500 dark:text-emerald-950"
+          : verdict === "BLOCKED"
+            ? "bg-rose-700 font-sans tracking-wide text-white dark:bg-rose-500 dark:text-rose-950"
+            : "border-stone-300 bg-stone-50 font-sans tracking-wide text-stone-600 dark:border-stone-600 dark:bg-stone-900 dark:text-stone-300"
+      }
+    >
       {s.label}
       {verdict === "PASS" && typeof score === "number" ? <span className="opacity-70">{score}</span> : null}
     </Badge>

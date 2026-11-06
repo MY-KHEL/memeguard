@@ -90,6 +90,8 @@ export const sessionUserSchema = z.object({
     email: z.boolean(),
   }),
   pushEmailConfigured: z.object({ webPush: z.boolean(), email: z.boolean() }),
+  /** Server flag. The Live control stays visible when this is false. */
+  liveTrading: z.boolean().default(false),
 });
 export type SessionUser = z.infer<typeof sessionUserSchema>;
 
@@ -114,6 +116,13 @@ export const paperBuySchema = z.object({
   fomoConfirmed: z.boolean().optional(),
 });
 export type PaperBuyInput = z.infer<typeof paperBuySchema>;
+
+/** Signed Jupiter swap. The server lands it via /execute and only then writes the live position. */
+export const liveBuySchema = paperBuySchema.extend({
+  requestId: z.string().min(1),
+  signedTransaction: z.string().min(1),
+});
+export type LiveBuyInput = z.infer<typeof liveBuySchema>;
 
 export const paperSellSchema = z.object({
   positionId: z.string().uuid(),
@@ -164,6 +173,8 @@ export const positionDtoSchema = z.object({
   thesis: z.string(),
   exitPlan: exitPlanSchema,
   entryPriceUsd: z.number(),
+  exitPriceUsd: z.number().nullable(),
+  exitAt: iso.nullable(),
   sizeSol: z.number(),
   remainingTokens: z.number(),
   remainingCostSol: z.number(),
