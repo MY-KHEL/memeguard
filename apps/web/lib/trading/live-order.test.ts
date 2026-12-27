@@ -35,7 +35,7 @@ describe("prepareLiveOrder", () => {
   });
 
   it("returns the unsigned transaction for the signed-in wallet", async () => {
-    const build = vi.fn(async (taker: string) => succeed("jupiter", order(), false));
+    const build = vi.fn(async () => succeed("jupiter", order(), false));
     const res = await prepareLiveOrder({ enabled: true, tradable: true, wallet, build });
     expect(build).toHaveBeenCalledWith(wallet);
     expect(res.ok && res.order.transaction).toBe("AQID");

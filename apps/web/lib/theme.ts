@@ -7,14 +7,26 @@ export function isThemeMode(value: string | null): value is ThemeMode {
   return value === "light" || value === "dark" || value === "system";
 }
 
+const listeners = new Set<() => void>();
+/** Used only when the browser refuses storage, so the toggle still works for this visit. */
+let unsavedMode: ThemeMode | null = null;
+
 export function readStoredTheme(): ThemeMode {
   if (typeof window === "undefined") return "system";
+  if (unsavedMode) return unsavedMode;
   try {
     const raw = window.localStorage.getItem(THEME_KEY);
     return isThemeMode(raw) ? raw : "system";
   } catch {
     return "system";
   }
+}
+
+export function subscribeTheme(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 export function themeIsDark(mode: ThemeMode): boolean {
@@ -30,10 +42,12 @@ export function applyTheme(mode: ThemeMode): void {
 export function persistTheme(mode: ThemeMode): void {
   try {
     window.localStorage.setItem(THEME_KEY, mode);
+    unsavedMode = null;
   } catch {
-    /* private mode */
+    unsavedMode = mode;
   }
   applyTheme(mode);
+  for (const listener of listeners) listener();
 }
 
 /** Inline boot script: apply stored theme before first paint. */

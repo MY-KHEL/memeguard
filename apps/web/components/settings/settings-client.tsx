@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { DEFAULT_ALERT_PREFS, type AlertPrefs } from "@meme-guard/shared-types";
 import { tradingConfig } from "@meme-guard/trading";
 import { api, ApiError } from "@/lib/api-client";
@@ -26,12 +26,15 @@ export function SettingsClient() {
   const [alerts, setAlerts] = useState<AlertPrefs>(me?.alerts ?? DEFAULT_ALERT_PREFS);
   const [pushBusy, setPushBusy] = useState(false);
 
-  useEffect(() => {
+  // Reload the form whenever the saved settings are fetched again.
+  const [loadedFrom, setLoadedFrom] = useState(me);
+  if (loadedFrom !== me) {
+    setLoadedFrom(me);
     if (me) {
       setDraft(me.limitSettings);
       setAlerts(me.alerts);
     }
-  }, [me]);
+  }
 
   async function setWebPush(on: boolean) {
     if (!me?.pushEmailConfigured.webPush) return;

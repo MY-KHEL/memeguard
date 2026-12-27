@@ -20,4 +20,3 @@ export const GET = withErrorBoundary("GET /api/tokens/[mint]/candles", async (re
   const result = await getProviders().marketData.getCandles({ mint, pairAddress: row.pairAddress }, tf.data, 300);
   return providerJson(result);
 });
-// 

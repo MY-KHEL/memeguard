@@ -18,6 +18,12 @@ export function useOpenPaperPosition(mint: string): PositionDto | null {
   const { positionRev } = useLive();
   const [fillRev, setFillRev] = useState(0);
   const [position, setPosition] = useState<PositionDto | null>(null);
+  const userId = me?.userId ?? null;
+  const [shownFor, setShownFor] = useState(userId);
+  if (shownFor !== userId) {
+    setShownFor(userId);
+    setPosition(null);
+  }
 
   useEffect(() => {
     const listener = () => setFillRev((n) => n + 1);
@@ -28,10 +34,7 @@ export function useOpenPaperPosition(mint: string): PositionDto | null {
   }, []);
 
   useEffect(() => {
-    if (!me) {
-      setPosition(null);
-      return;
-    }
+    if (!me) return;
     let cancel = false;
     void api
       .portfolio()
@@ -63,6 +66,12 @@ export function usePaperChartMarks(mint: string): PaperChartMarks | null {
   const { positionRev } = useLive();
   const [fillRev, setFillRev] = useState(0);
   const [marks, setMarks] = useState<PaperChartMarks | null>(null);
+  const userId = me?.userId ?? null;
+  const [shownFor, setShownFor] = useState(userId);
+  if (shownFor !== userId) {
+    setShownFor(userId);
+    setMarks(null);
+  }
 
   useEffect(() => {
     const listener = () => setFillRev((n) => n + 1);
@@ -73,10 +82,7 @@ export function usePaperChartMarks(mint: string): PaperChartMarks | null {
   }, []);
 
   useEffect(() => {
-    if (!me) {
-      setMarks(null);
-      return;
-    }
+    if (!me) return;
     let cancel = false;
     void api
       .portfolio()

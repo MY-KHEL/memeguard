@@ -19,6 +19,34 @@ const REFRESH_MS = 30_000;
 
 type State = { kind: "loading" } | { kind: "ready"; res: CandlesResponse } | { kind: "error"; message: string };
 
+type LiveValues = ReturnType<typeof useLive>;
+
+function paintLive(
+  res: CandlesResponse,
+  tf: CandleTimeframe,
+  bar: LiveValues["candles"][string] | undefined,
+  live: LiveValues["ticks"][string] | undefined,
+): CandlesResponse {
+  if (!res.ok) return res;
+  if (res.source === "birdeye") {
+    if (!bar || bar.timeframe !== tf) return res;
+    const data = applyLiveCandle(res.data, {
+      time: bar.time,
+      open: bar.open,
+      high: bar.high,
+      low: bar.low,
+      close: bar.close,
+      volume: bar.volume,
+    });
+    return data === res.data ? res : { ...res, data };
+  }
+  const price = live?.priceUsd;
+  if (!live || price == null) return res;
+  const nowSec = Math.floor(Date.parse(live.ts) / 1000);
+  const data = applyTickToCandles(res.data, price, nowSec, TIMEFRAME_SECONDS[tf]);
+  return data === res.data ? res : { ...res, data };
+}
+
 export function CandlesPanel({ mint }: { mint: string }) {
   const [tf, setTf] = useState<CandleTimeframe>("1m");
   const [state, setState] = useState<State>({ kind: "loading" });
@@ -29,46 +57,26 @@ export function CandlesPanel({ mint }: { mint: string }) {
   const exit = marks?.exitPriceUsd ? { priceUsd: marks.exitPriceUsd, at: marks.exitAt } : null;
   useWatchMintsStable([mint]);
   const live = ticks[mint];
-  const liveRef = useRef(live);
-  liveRef.current = live;
   const bar = candles[mint];
+  // Latest values for the candle request below, which finishes later. Must stay above that effect.
+  const liveRef = useRef(live);
   const barRef = useRef(bar);
-  barRef.current = bar;
+  useEffect(() => {
+    liveRef.current = live;
+    barRef.current = bar;
+  }, [live, bar]);
 
   useEffect(() => {
     watchChart({ mint, tf });
     return () => watchChart(null);
   }, [mint, tf, watchChart]);
 
-  function paintLive(res: CandlesResponse): CandlesResponse {
-    if (!res.ok) return res;
-    if (res.source === "birdeye") {
-      const current = barRef.current;
-      if (!current || current.timeframe !== tf) return res;
-      const data = applyLiveCandle(res.data, {
-        time: current.time,
-        open: current.open,
-        high: current.high,
-        low: current.low,
-        close: current.close,
-        volume: current.volume,
-      });
-      return data === res.data ? res : { ...res, data };
-    }
-    const current = liveRef.current;
-    const price = current?.priceUsd;
-    if (!current || price == null) return res;
-    const nowSec = Math.floor(Date.parse(current.ts) / 1000);
-    const data = applyTickToCandles(res.data, price, nowSec, TIMEFRAME_SECONDS[tf]);
-    return data === res.data ? res : { ...res, data };
-  }
-
   useEffect(() => {
     const controller = new AbortController();
     api
       .candles(mint, tf, { signal: controller.signal })
       .then((res) => {
-        if (!controller.signal.aborted) setState({ kind: "ready", res: paintLive(res) });
+        if (!controller.signal.aborted) setState({ kind: "ready", res: paintLive(res, tf, barRef.current, liveRef.current) });
       })
       .catch((err: unknown) => {
         if (!controller.signal.aborted) setState({ kind: "error", message: err instanceof ApiError ? err.message : "Could not load candles" });
@@ -90,34 +98,15 @@ export function CandlesPanel({ mint }: { mint: string }) {
     return () => setBirdeyeChart(null);
   }, [historySource, mint, setBirdeyeChart]);
 
-  useEffect(() => {
-    if (!bar || bar.timeframe !== tf || historySource !== "birdeye") return;
-    setState((s) => {
-      if (s.kind !== "ready" || !s.res.ok || s.res.source !== "birdeye") return s;
-      const data = applyLiveCandle(s.res.data, {
-        time: bar.time,
-        open: bar.open,
-        high: bar.high,
-        low: bar.low,
-        close: bar.close,
-        volume: bar.volume,
-      });
-      if (data === s.res.data) return s;
-      return { kind: "ready", res: { ...s.res, data } };
-    });
-  }, [bar, tf, historySource]);
-
-  useEffect(() => {
-    const price = live?.priceUsd;
-    if (!live || price == null || historySource === null || historySource === "birdeye") return;
-    const nowSec = Math.floor(Date.parse(live.ts) / 1000);
-    setState((s) => {
-      if (s.kind !== "ready" || !s.res.ok || s.res.source === "birdeye") return s;
-      const data = applyTickToCandles(s.res.data, price, nowSec, TIMEFRAME_SECONDS[tf]);
-      if (data === s.res.data) return s;
-      return { kind: "ready", res: { ...s.res, data } };
-    });
-  }, [live?.priceUsd, live?.ts, tf, historySource]);
+  // Add each new live bar or price to the loaded candles, once per update.
+  const [painted, setPainted] = useState({ bar, live });
+  if (painted.bar !== bar || painted.live !== live) {
+    setPainted({ bar, live });
+    if (state.kind === "ready") {
+      const res = paintLive(state.res, tf, bar, live);
+      if (res !== state.res) setState({ kind: "ready", res });
+    }
+  }
 
   return (
     <section className="rounded-2xl bg-card p-4 shadow-[0_1px_1px_rgb(15_23_42/0.04),0_18px_40px_-28px_rgb(30_64_175/0.35)] ring-1 ring-slate-200/90 dark:shadow-none dark:ring-stone-800">

@@ -32,6 +32,12 @@ function baseUnits(raw: string | null): string {
   return raw.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
+function holdUntilNow(openedAt: string): { holdMs: number; atIso: string } {
+  const now = Date.now();
+  const openedMs = new Date(openedAt).getTime();
+  return { holdMs: Number.isFinite(openedMs) ? Math.max(0, now - openedMs) : 0, atIso: new Date(now).toISOString() };
+}
+
 export function PaperBuyForm({
   mint,
   symbol,
@@ -58,8 +64,8 @@ export function PaperBuyForm({
   const position = useOpenPaperPosition(mint);
   const { ticks } = useLive();
   const mark = position ? liveMark(position, ticks[mint]?.priceUsd ?? null) : null;
-  const [sizeSol, setSizeSol] = useState("");
-  const [sizeTouched, setSizeTouched] = useState(false);
+  /** What the user typed. Null until then, so the form suggests the largest allowed size. */
+  const [typedSize, setTypedSize] = useState<string | null>(null);
   const [thesis, setThesis] = useState("");
   const [sellReason, setSellReason] = useState("");
   const [stopPct, setStopPct] = useState(String(tradingConfig.exit_plan.default_stop_pct));
@@ -101,22 +107,17 @@ export function PaperBuyForm({
       })
     : null;
 
-  useEffect(() => {
-    if (sizeTouched || !allowance || !(allowance.maxSol > 0)) return;
-    setSizeSol(allowance.maxSol.toFixed(2));
-  }, [sizeTouched, allowance]);
-
-  function editSize(value: string) {
-    setSizeTouched(true);
-    setSizeSol(value);
-  }
+  const suggestedSize = allowance && allowance.maxSol > 0 ? allowance.maxSol.toFixed(2) : "";
+  const sizeSol = typedSize ?? suggestedSize;
 
   const thesisOk = thesis.trim().length >= tradingConfig.discipline.min_thesis_chars;
   const sellOk = sellReason.trim().length >= tradingConfig.discipline.min_sell_reason_chars;
   const size = Number(sizeSol);
   const liveCap = tradingConfig.execution.max_order_sol;
   const sizeRef = useRef(size);
-  sizeRef.current = size;
+  useEffect(() => {
+    sizeRef.current = size;
+  }, [size]);
   const ready = thesisOk && sellOk && size > 0 && !disabledReason;
   const liveReady = thesisOk && sellOk && size > 0 && size <= liveCap && !disabledReason;
   const gateHint = disabledReason
@@ -129,13 +130,19 @@ export function PaperBuyForm({
           ? "Enter a SOL size above zero."
           : null;
 
-  useEffect(() => {
+  // A live quote is only valid for the coin and size it was built for.
+  const quoteFor = `${mint}:${size}`;
+  const [shownQuoteFor, setShownQuoteFor] = useState(quoteFor);
+  if (shownQuoteFor !== quoteFor) {
+    setShownQuoteFor(quoteFor);
     setLiveQuote(null);
-  }, [mint, size]);
+  }
 
-  useEffect(() => {
+  const [closedPnlMint, setClosedPnlMint] = useState(mint);
+  if (closedPnlMint !== mint) {
+    setClosedPnlMint(mint);
     setClosedPnl(null);
-  }, [mint]);
+  }
 
   useEffect(() => {
     if (!me || !ready) return;
@@ -213,14 +220,11 @@ export function PaperBuyForm({
 
   async function closePaper() {
     if (!position || !mark || mark.unrealizedPnlSol === null) return;
-    const closedAt = Date.now();
-    const openedMs = new Date(position.openedAt).getTime();
     const snapshot = {
       pnlSol: mark.unrealizedPnlSol,
       pnlPct: mark.unrealizedPct,
       investedSol: position.remainingCostSol > 0 ? position.remainingCostSol : position.sizeSol,
-      holdMs: Number.isFinite(openedMs) ? Math.max(0, closedAt - openedMs) : 0,
-      atIso: new Date(closedAt).toISOString(),
+      ...holdUntilNow(position.openedAt),
     };
     setBusy(true);
     setError(null);
@@ -372,7 +376,7 @@ export function PaperBuyForm({
         <>
           <label className="text-xs text-muted-foreground">
             Size (SOL)
-            <Input type="number" min={0.01} step="0.01" value={sizeSol} onChange={(e) => editSize(e.target.value)} className="mt-1" />
+            <Input type="number" min={0.01} step="0.01" value={sizeSol} onChange={(e) => setTypedSize(e.target.value)} className="mt-1" />
           </label>
           {capNote ? <p className="text-[11px] leading-relaxed text-muted-foreground">{capNote}</p> : null}
           <p className="text-[11px] leading-relaxed text-muted-foreground">
@@ -421,7 +425,7 @@ export function PaperBuyForm({
           min={0.01}
           step="0.01"
           value={sizeSol}
-          onChange={(e) => editSize(e.target.value)}
+          onChange={(e) => setTypedSize(e.target.value)}
           className="mt-1"
         />
       </label>

@@ -29,8 +29,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    api
+      .me()
+      .then(setMe, () => setMe(null))
+      .finally(() => setLoading(false));
+  }, []);
 
   const logout = useCallback(async () => {
     await api.logout();

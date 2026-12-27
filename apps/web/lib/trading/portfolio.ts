@@ -4,7 +4,7 @@ import { applyRegimeToLimits, inventoryFromFills, markPosition, resolveLimits, t
 import { latestRegime } from "@/lib/regime";
 import { exitPlanSchema, type ExitPlan, type PortfolioResponse, type PositionDto } from "@meme-guard/shared-types";
 import { getDb } from "@/lib/db";
-import { lockStatus, num, parseSettings, type UserSettings } from "@/lib/auth/user";
+import { lockStatus, num, type UserSettings } from "@/lib/auth/user";
 import { fillPriceUsd } from "./chart-marks";
 import { asNumber, equityFor, solUsdPrice } from "./execute";
 import { publishLive } from "./publish";

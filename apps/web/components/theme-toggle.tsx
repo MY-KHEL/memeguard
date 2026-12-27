@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
-import { persistTheme, readStoredTheme, type ThemeMode } from "@/lib/theme";
+import { persistTheme, readStoredTheme, subscribeTheme, type ThemeMode } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 const OPTIONS: Array<{ mode: ThemeMode; label: string; icon: typeof SunIcon }> = [
@@ -12,12 +12,11 @@ const OPTIONS: Array<{ mode: ThemeMode; label: string; icon: typeof SunIcon }> =
 ];
 
 export function ThemeToggle() {
-  const [mode, setMode] = useState<ThemeMode | null>(null);
+  // The server cannot know the stored theme, so it renders the placeholder.
+  const mode = useSyncExternalStore<ThemeMode | null>(subscribeTheme, readStoredTheme, () => null);
 
   useEffect(() => {
-    const stored = readStoredTheme();
-    setMode(stored);
-    persistTheme(stored);
+    persistTheme(readStoredTheme());
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = () => {
       if (readStoredTheme() === "system") persistTheme("system");
@@ -47,7 +46,6 @@ export function ThemeToggle() {
             aria-label={label}
             title={label}
             onClick={() => {
-              setMode(next);
               persistTheme(next);
             }}
             className={cn(

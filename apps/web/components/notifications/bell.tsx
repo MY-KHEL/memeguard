@@ -15,20 +15,29 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationDto[]>([]);
   const [unread, setUnread] = useState(0);
+  const userId = me?.userId ?? null;
+  const [shownFor, setShownFor] = useState(userId);
+  if (shownFor !== userId) {
+    // Another user, or signed out: never show the previous user's alerts.
+    setShownFor(userId);
+    setItems([]);
+    setUnread(0);
+  }
 
   useEffect(() => {
-    if (!me) {
-      setItems([]);
-      setUnread(0);
-      return;
-    }
+    if (!me) return;
+    let cancel = false;
     void api
       .notifications()
       .then((res) => {
+        if (cancel) return;
         setItems(res.items);
         setUnread(res.unread);
       })
       .catch(() => undefined);
+    return () => {
+      cancel = true;
+    };
   }, [me, notifRev]);
 
   if (!me) return null;

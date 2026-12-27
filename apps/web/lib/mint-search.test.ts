@@ -59,7 +59,7 @@ function harness(listResult: TokenListResponse | TokenListResponse[]) {
     return pages.shift() ?? page([]);
   });
   const fetchPairs = vi.fn();
-  const store = vi.fn(async (_token: TokenUpsertRow, _snapshot: SnapshotRow | null) => undefined);
+  const store = vi.fn<(token: TokenUpsertRow, snapshot: SnapshotRow | null) => Promise<undefined>>(async () => undefined);
   return { seen, list, fetchPairs, store };
 }
 
