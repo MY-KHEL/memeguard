@@ -19,7 +19,7 @@ import {
 import type { RiskConfig } from "./config";
 import { passingInputs, riskConfig, upOnlyCandles } from "./test-fixtures";
 
-/** Boundary tests keep the real thresholds. The shipped config has three rules off until 2026-10-24. */
+/** Explicitly enable Helius/candle rules (shipped config already has them on). */
 function rulesOn(config: RiskConfig = riskConfig): RiskConfig {
   return {
     ...config,
@@ -28,6 +28,19 @@ function rulesOn(config: RiskConfig = riskConfig): RiskConfig {
       fresh_wallets_in_top_20_max: { ...config.hard_filters.fresh_wallets_in_top_20_max, enabled: true },
       same_source_funded_top_holders_max: { ...config.hard_filters.same_source_funded_top_holders_max, enabled: true },
       honeypot_pattern: { ...config.hard_filters.honeypot_pattern, enabled: true },
+    },
+  };
+}
+
+/** Force-disable for the "disabled rule records a pass" invariant. */
+function rulesOff(config: RiskConfig = riskConfig): RiskConfig {
+  return {
+    ...config,
+    hard_filters: {
+      ...config.hard_filters,
+      fresh_wallets_in_top_20_max: { ...config.hard_filters.fresh_wallets_in_top_20_max, enabled: false },
+      same_source_funded_top_holders_max: { ...config.hard_filters.same_source_funded_top_holders_max, enabled: false },
+      honeypot_pattern: { ...config.hard_filters.honeypot_pattern, enabled: false },
     },
   };
 }
@@ -105,7 +118,7 @@ describe("fresh_wallets", () => {
     expect(freshWallets(passingInputs({ freshWalletsInTop20: unavailable("helius") }), enabled).result).toBe("unverified");
   });
   it("passes while the rule is disabled, including a missing source", () => {
-    const row = freshWallets(passingInputs({ freshWalletsInTop20: unavailable("helius") }), riskConfig);
+    const row = freshWallets(passingInputs({ freshWalletsInTop20: unavailable("helius") }), rulesOff());
     expect(row.result).toBe("pass");
     expect(row.detail).toMatch(/disabled/);
   });
@@ -119,7 +132,7 @@ describe("same_source_funded", () => {
     expect(sameSourceFunded(passingInputs({ sameSourceFundedTopHolders: ok(max + 1) }), enabled).result).toBe("fail");
   });
   it("passes while the rule is disabled, including a missing source", () => {
-    const row = sameSourceFunded(passingInputs({ sameSourceFundedTopHolders: unavailable("helius") }), riskConfig);
+    const row = sameSourceFunded(passingInputs({ sameSourceFundedTopHolders: unavailable("helius") }), rulesOff());
     expect(row.result).toBe("pass");
     expect(row.detail).toMatch(/disabled/);
   });
@@ -157,7 +170,7 @@ describe("honeypot_pattern", () => {
     expect(honeypotPattern(passingInputs({ candles: unavailable("geckoterminal") }), enabled).result).toBe("unverified");
   });
   it("passes while the rule is disabled, including missing candles", () => {
-    const row = honeypotPattern(passingInputs({ candles: unavailable("geckoterminal") }), riskConfig);
+    const row = honeypotPattern(passingInputs({ candles: unavailable("geckoterminal") }), rulesOff());
     expect(row.result).toBe("pass");
     expect(row.detail).toMatch(/disabled/);
   });

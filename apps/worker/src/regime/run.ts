@@ -1,4 +1,4 @@
-import { desc, sql } from "drizzle-orm";
+import { avg, desc, isNotNull, sql, sum } from "drizzle-orm";
 import { schema, type Database } from "@meme-guard/db";
 import { classifyRegime, dailyBarsFromOhlc, riskConfig, trendFromDaily, type MajorTrend } from "@meme-guard/core";
 import type { Providers } from "@meme-guard/providers";
@@ -25,19 +25,23 @@ export function createRegimeWorker(deps: {
   }
 
   async function memeVolumeUsd(): Promise<number> {
-    const [row] = await deps.db.execute<{ v: string | null }>(sql`
-      select coalesce(sum(latest_volume_24h), 0)::text as v from tokens where last_snapshot_at is not null
-    `);
+    const [row] = await deps.db
+      .select({
+        v: sql<string>`coalesce(${sum(schema.tokens.latestVolume24h)}, 0)`.mapWith(String),
+      })
+      .from(schema.tokens)
+      .where(isNotNull(schema.tokens.lastSnapshotAt));
     const n = Number(row?.v ?? 0);
     return Number.isFinite(n) ? n : 0;
   }
 
   async function avgPeakMcap(): Promise<number | null> {
-    const [row] = await deps.db.execute<{ v: string | null }>(sql`
-      select avg(latest_market_cap)::text as v
-      from tokens
-      where first_seen_at > now() - interval '48 hours' and latest_market_cap is not null
-    `);
+    const [row] = await deps.db
+      .select({
+        v: sql<string>`${avg(schema.tokens.latestMarketCap)}`.mapWith(String),
+      })
+      .from(schema.tokens)
+      .where(sql`${schema.tokens.firstSeenAt} > now() - interval '48 hours' and ${schema.tokens.latestMarketCap} is not null`);
     const n = Number(row?.v ?? NaN);
     return Number.isFinite(n) ? n : null;
   }

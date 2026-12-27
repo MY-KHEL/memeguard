@@ -32,7 +32,7 @@ function JobRow({
     return (
       <li className="flex items-center justify-between gap-4 text-sm text-muted-foreground">
         <span>{label}</span>
-        <span className="font-mono text-xs">waiting</span>
+        <span className="font-mono text-xs">not yet active</span>
       </li>
     );
   }

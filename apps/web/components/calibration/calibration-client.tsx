@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { CalibrationReport } from "@meme-guard/shared-types";
 import { api, ApiError } from "@/lib/api-client";
+import { bandLabel, ruleLabel } from "@/lib/risk-labels";
 import { pnlClass } from "@/lib/trading/live-mark";
 
 export function CalibrationClient() {
@@ -33,7 +34,10 @@ export function CalibrationClient() {
       >
         {report.byRule.map((r) => (
           <tr key={r.rule}>
-            <td className="px-3 py-1.5 font-mono text-xs">{r.rule}</td>
+            <td className="px-3 py-1.5 text-xs">
+              <span className="font-medium">{ruleLabel(r.rule)}</span>
+              <span className="mt-0.5 block font-mono text-[10px] text-muted-foreground">{r.rule}</span>
+            </td>
             <td className="px-3 py-1.5 text-right">{r.blocked}</td>
             <td className="px-3 py-1.5 text-right">{r.rugged}</td>
             <td className="px-3 py-1.5 text-right">{r.ruggedRate === null ? "—" : `${Math.round(r.ruggedRate * 100)}%`}</td>
@@ -44,7 +48,7 @@ export function CalibrationClient() {
       <Table title="PASS coins by score band (avg 24h return)" empty={report.byBand.length === 0 ? "No PASS 24h outcomes yet." : null}>
         {report.byBand.map((r) => (
           <tr key={r.band}>
-            <td className="px-3 py-1.5 font-mono text-xs">{r.band}</td>
+            <td className="px-3 py-1.5 text-xs font-medium">{bandLabel(r.band)}</td>
             <td className="px-3 py-1.5 text-right">{r.pass}</td>
             <td className={`px-3 py-1.5 text-right font-mono ${pnlClass(r.avgReturnPct)}`}>
               {r.avgReturnPct === null ? "—" : `${r.avgReturnPct > 0 ? "+" : ""}${r.avgReturnPct.toFixed(1)}%`}

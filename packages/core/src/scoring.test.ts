@@ -82,7 +82,7 @@ describe("evaluateRisk", () => {
     expect(ev.verdict).toBe("UNVERIFIED");
     expect(ev.factors.some((f) => f.factor === "holder_distribution" && f.unverified)).toBe(true);
   });
-  it("PASS while candle and wallet-age rules are disabled", () => {
+  it("UNVERIFIED when Helius/candle sources are down with those rules enabled", () => {
     const ev = evaluateRisk(
       passingInputs({
         freshWalletsInTop20: unavailable("helius"),
@@ -90,6 +90,35 @@ describe("evaluateRisk", () => {
         candles: unavailable("geckoterminal"),
       }),
       riskConfig,
+    );
+    expect(ev.verdict).toBe("UNVERIFIED");
+    expect(ev.factors.find((f) => f.factor === "chart_authenticity")?.disabled).toBeFalsy();
+  });
+
+  it("PASS when Helius/candle rules are force-disabled and sources are down", () => {
+    const disabled = {
+      ...riskConfig,
+      hard_filters: {
+        ...riskConfig.hard_filters,
+        fresh_wallets_in_top_20_max: { ...riskConfig.hard_filters.fresh_wallets_in_top_20_max, enabled: false },
+        same_source_funded_top_holders_max: {
+          ...riskConfig.hard_filters.same_source_funded_top_holders_max,
+          enabled: false,
+        },
+        honeypot_pattern: { ...riskConfig.hard_filters.honeypot_pattern, enabled: false },
+      },
+      scoring: {
+        ...riskConfig.scoring,
+        disabled_factors: [...riskConfig.scoring.disabled_factors, "chart_authenticity" as const],
+      },
+    };
+    const ev = evaluateRisk(
+      passingInputs({
+        freshWalletsInTop20: unavailable("helius"),
+        sameSourceFundedTopHolders: unavailable("helius"),
+        candles: unavailable("geckoterminal"),
+      }),
+      disabled,
     );
     expect(ev.verdict).toBe("PASS");
     expect(ev.score).toBeTypeOf("number");

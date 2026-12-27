@@ -1,6 +1,6 @@
 {
-  "config_version": "2026.10.22-1",
-  "notes": "Starting values from docs/SPEC.md section 6. fees_paid_vs_mcap is disabled until a real fee-paid source exists (volume times a constant would invent data). Calibrate against outcome data (section 6.4). Logic in filters.ts and scoring.ts must read from this file, never hardcode. Temporary until Saturday 2026-10-24: honeypot_pattern, fresh_wallets, same_source_funded, and chart_authenticity are off while Birdeye candles and Helius funded-by are unavailable. Turn those four back on then. A disabled rule records a pass and must not be treated as a check that ran.",
+  "config_version": "2026.11.10-1",
+  "notes": "Starting values from docs/SPEC.md section 6. fees_paid_vs_mcap stays disabled until a real fee-paid source exists (volume times a constant would invent data). social_legitimacy stays at weight 0 until decision hooks are reviewed. Helius/Birdeye-dependent rules (fresh_wallets, same_source_funded, honeypot_pattern, chart_authenticity) are on for paid keys. A disabled rule records a pass and must not be treated as a check that ran.",
   "hard_filters": {
     "mint_authority_revoked": { "required": true, "source": "RugCheck / Helius" },
     "freeze_authority_revoked": { "required": true, "source": "RugCheck / Helius" },
@@ -16,13 +16,13 @@
       "source": "Jupiter"
     },
     "largest_non_lp_holder_pct_max": { "value": 3.5, "source": "RugCheck / Birdeye" },
-    "fresh_wallets_in_top_20_max": { "value": 3, "source": "Helius", "enabled": false },
+    "fresh_wallets_in_top_20_max": { "value": 3, "source": "Helius", "enabled": true },
     "fresh_wallet_max_age_days": { "value": 7, "source": "Helius" },
-    "same_source_funded_top_holders_max": { "value": 3, "source": "Helius", "enabled": false },
+    "same_source_funded_top_holders_max": { "value": 3, "source": "Helius", "enabled": true },
     "bundled_cluster_supply_pct_max": { "value": 20, "source": "RugCheck insider networks or own clusters" },
     "creator_prior_rugs_max": { "value": 0, "source": "creators table" },
     "honeypot_pattern": {
-      "enabled": false,
+      "enabled": true,
       "description": "up-only chart plus low volume plus few holders",
       "source": "combined check",
       "min_candles": 12,
@@ -54,7 +54,7 @@
       "narrative_crowding": 10,
       "social_legitimacy": 0
     },
-    "disabled_factors": ["social_legitimacy", "fees_paid_vs_mcap", "chart_authenticity"],
+    "disabled_factors": ["social_legitimacy", "fees_paid_vs_mcap"],
     "redistribute_disabled_weights": true,
     "bands": {
       "lower_risk_min": 75,
