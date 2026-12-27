@@ -23,7 +23,11 @@ export const riskConfigSchema = z.object({
     largest_non_lp_holder_pct_max: thresholdSchema,
     fresh_wallets_in_top_20_max: thresholdSchema.extend({ enabled: z.boolean() }),
     fresh_wallet_max_age_days: thresholdSchema,
-    same_source_funded_top_holders_max: thresholdSchema.extend({ enabled: z.boolean() }),
+    same_source_funded_top_holders_max: thresholdSchema.extend({
+      enabled: z.boolean(),
+      /** Exchange withdrawal wallets fund unrelated people, so they never count as a shared funder. */
+      exchange_wallets: z.array(z.object({ address: z.string().min(32), exchange: z.string(), source: z.string() })),
+    }),
     bundled_cluster_supply_pct_max: thresholdSchema,
     creator_prior_rugs_max: thresholdSchema,
     honeypot_pattern: z.object({

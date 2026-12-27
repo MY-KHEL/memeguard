@@ -73,7 +73,6 @@ export interface ProviderEnv {
   GECKOTERMINAL_BASE_URL?: string;
   BIRDEYE_BASE_URL?: string;
   HELIUS_RPC_URL?: string;
-  HELIUS_API_URL?: string;
   RUGCHECK_BASE_URL?: string;
   JUPITER_BASE_URL?: string;
 }

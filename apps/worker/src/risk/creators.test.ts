@@ -14,9 +14,9 @@ describe("creator history", () => {
     expect(nextPeak(20, 25)).toBe(25);
   });
 
-  it("counts rugs from RugCheck and from our own collapse signal", () => {
-    expect(creatorRugCount({ recordedRugs: 0, ruggedFlag: false, collapsedHere: false })).toBe(0);
-    expect(creatorRugCount({ recordedRugs: 0, ruggedFlag: true, collapsedHere: false })).toBe(1);
-    expect(creatorRugCount({ recordedRugs: 2, ruggedFlag: false, collapsedHere: true })).toBe(3);
+  it("counts every rugged coin of a creator once", () => {
+    expect(creatorRugCount({ otherRuggedCoins: 0, thisCoinRugged: false })).toBe(0);
+    expect(creatorRugCount({ otherRuggedCoins: 0, thisCoinRugged: true })).toBe(1);
+    expect(creatorRugCount({ otherRuggedCoins: 2, thisCoinRugged: true })).toBe(3);
   });
 });

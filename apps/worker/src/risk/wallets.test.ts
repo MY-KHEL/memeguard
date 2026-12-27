@@ -42,6 +42,33 @@ describe("wallet analysis", () => {
     expect(summary.bundledPct).toBe(22);
   });
 
+  it("does not treat an exchange as a shared funder", () => {
+    const rows = ["A", "B", "C", "D"].map((wallet) => ({
+      wallet, walletAgeDays: 40, isFresh: false, fundingSource: "EXCHANGE", clusterId: null, isBundlerFlag: false,
+    }));
+    const exchanges = new Set(["EXCHANGE"]);
+    expect(assignClusters(rows, [], exchanges).size).toBe(0);
+    expect(summariseWallets(rows, new Map(), exchanges).maxSameSource).toBe(0);
+    expect(summariseWallets(rows, new Map()).maxSameSource).toBe(4);
+  });
+
+  it("counts a wallet without history as new and retries rows that have no age", async () => {
+    const now = new Date("2026-10-03T00:00:00Z");
+    const unavailable = async () => ({ ok: false as const, reason: "unavailable" as const, source: "helius" as const });
+    const res = await analyseHolders({
+      helius: { isConfigured: () => true, getAsset: unavailable, getTokenLargestAccounts: unavailable, getFirstTransaction: unavailable, getCreatorTrades: unavailable },
+      holders: [{ tokenAccount: "t1", owner: "EMPTY", pct: 2, uiAmount: 1, isLp: false }],
+      cached: new Map([["EMPTY", { walletAgeDays: null, fundingSource: null, checkedAt: now }]]),
+      insiderGroups: [],
+      freshMaxAgeDays: 7,
+      now,
+      lookup: async () => null,
+    });
+    expect(res.rows[0]).toMatchObject({ walletAgeDays: 0, isFresh: true });
+    expect(res.freshCount).toBe(1);
+    expect(res.unverified).toBe(false);
+  });
+
   it("reuses cached rows and marks unverified when a lookup fails", async () => {
     const now = new Date("2026-10-03T00:00:00Z");
     const cached = new Map([
@@ -54,7 +81,7 @@ describe("wallet analysis", () => {
         getAsset: async () => ({ ok: false, reason: "unavailable", source: "helius" }),
         getTokenLargestAccounts: async () => ({ ok: false, reason: "unavailable", source: "helius" }),
         getFirstTransaction: async () => ({ ok: false, reason: "unavailable", source: "helius" }),
-        getSwaps: async () => ({ ok: false, reason: "unavailable", source: "helius" }),
+        getCreatorTrades: async () => ({ ok: false, reason: "unavailable", source: "helius" }),
       },
       holders: [
         { tokenAccount: "t1", owner: "OLD", pct: 2, uiAmount: 1, isLp: false },
@@ -81,7 +108,7 @@ describe("wallet analysis", () => {
         getAsset: async () => ({ ok: false, reason: "unavailable", source: "helius" }),
         getTokenLargestAccounts: async () => ({ ok: false, reason: "unavailable", source: "helius" }),
         getFirstTransaction: async () => ({ ok: false, reason: "unavailable", source: "helius" }),
-        getSwaps: async () => ({ ok: false, reason: "unavailable", source: "helius" }),
+        getCreatorTrades: async () => ({ ok: false, reason: "unavailable", source: "helius" }),
       },
       holders: [{ tokenAccount: "lp", owner: "POOL", pct: 90, uiAmount: 1, isLp: true }],
       cached: new Map(),

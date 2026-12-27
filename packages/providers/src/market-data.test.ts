@@ -28,7 +28,7 @@ function stubs(opts: { birdeye?: boolean; birdeyeEmpty?: boolean; birdeyeFail?: 
     isConfigured: () => true,
     getAsset: async () => fail("helius", "unavailable"),
     getFirstTransaction: async () => fail("helius", "unavailable"),
-    getSwaps: async () => fail("helius", "unavailable"),
+    getCreatorTrades: async () => fail("helius", "unavailable"),
     getTokenLargestAccounts: async () =>
       opts.heliusOk === false
         ? fail("helius", "not_configured")

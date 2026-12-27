@@ -17,6 +17,13 @@ export function unavailable(source: string, error?: string): Unavailable {
   return { status: "unavailable", source, error };
 }
 
+/** Source name for a check left out on purpose because the coin had already failed a rule. */
+export const SKIPPED_SOURCE = "skipped";
+
+export function skipped(): Unavailable {
+  return unavailable(SKIPPED_SOURCE, "not checked, already blocked");
+}
+
 export function isOk<T>(field: RiskField<T>): field is Available<T> {
   return field.status === "ok";
 }

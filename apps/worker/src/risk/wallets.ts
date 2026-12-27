@@ -26,11 +26,12 @@ export function ageDays(timestamp: number | null, nowMs: number): number | null 
 export function assignClusters(
   rows: Array<{ wallet: string; fundingSource: string | null }>,
   insiderGroups: Array<{ id: string; wallets: string[] }>,
+  exchangeWallets: ReadonlySet<string> = new Set(),
 ): Map<string, string> {
   const cluster = new Map<string, string>();
   const bySource = new Map<string, string[]>();
   for (const row of rows) {
-    if (!row.fundingSource) continue;
+    if (!row.fundingSource || exchangeWallets.has(row.fundingSource)) continue;
     const list = bySource.get(row.fundingSource) ?? [];
     list.push(row.wallet);
     bySource.set(row.fundingSource, list);
@@ -51,11 +52,12 @@ export function assignClusters(
 export function summariseWallets(
   rows: WalletAnalysisRow[],
   holderPctByWallet: Map<string, number>,
+  exchangeWallets: ReadonlySet<string> = new Set(),
 ): Pick<WalletAnalysis, "freshCount" | "maxSameSource" | "bundledPct"> {
   const freshCount = rows.filter((r) => r.isFresh === true).length;
   const bySource = new Map<string, number>();
   for (const row of rows) {
-    if (!row.fundingSource) continue;
+    if (!row.fundingSource || exchangeWallets.has(row.fundingSource)) continue;
     bySource.set(row.fundingSource, (bySource.get(row.fundingSource) ?? 0) + 1);
   }
   const maxSameSource = [...bySource.values()].reduce((m, n) => Math.max(m, n), 0);
@@ -74,6 +76,7 @@ export async function analyseHolders(opts: {
   cached: Map<string, { walletAgeDays: number | null; fundingSource: string | null; checkedAt: Date }>;
   insiderGroups: Array<{ id: string; wallets: string[] }>;
   freshMaxAgeDays: number;
+  exchangeWallets?: ReadonlySet<string>;
   now?: Date;
   lookup?: (address: string) => Promise<HeliusFirstTx | null | "unavailable">;
 }): Promise<WalletAnalysis> {
@@ -93,17 +96,19 @@ export async function analyseHolders(opts: {
   const rows: WalletAnalysisRow[] = await Promise.all(
     owners.map(async (wallet) => {
       const cached = opts.cached.get(wallet);
-      let age: number | null = cached && cached.checkedAt >= reuseBefore ? cached.walletAgeDays : null;
-      let funding = cached && cached.checkedAt >= reuseBefore ? cached.fundingSource : null;
-      if (!(cached && cached.checkedAt >= reuseBefore)) {
+      // A row without an age is an earlier failed lookup, so try again.
+      const reusable = cached && cached.checkedAt >= reuseBefore && cached.walletAgeDays !== null;
+      let age = reusable ? cached.walletAgeDays : null;
+      let funding = reusable ? cached.fundingSource : null;
+      if (!reusable) {
         const first = await lookup(wallet);
-        if (first === "unavailable") unverified = true;
-        else if (first) {
+        if (first === null) age = 0; // No history at all: treat as brand new, the strict reading.
+        else if (first !== "unavailable") {
           age = ageDays(first.timestamp, nowMs);
           funding = first.fundingSource;
         }
       }
-      if (age === null && opts.helius.isConfigured()) unverified = true;
+      if (age === null) unverified = true;
       return {
         wallet,
         walletAgeDays: age,
@@ -115,12 +120,12 @@ export async function analyseHolders(opts: {
     }),
   );
 
-  const clusters = assignClusters(rows, opts.insiderGroups);
+  const clusters = assignClusters(rows, opts.insiderGroups, opts.exchangeWallets);
   for (const row of rows) {
     row.clusterId = clusters.get(row.wallet) ?? null;
     row.isBundlerFlag = Boolean(row.clusterId);
   }
   const pct = new Map(opts.holders.map((h) => [h.owner, h.pct ?? 0]));
-  const summary = summariseWallets(rows, pct);
+  const summary = summariseWallets(rows, pct, opts.exchangeWallets);
   return { rows, ...summary, unverified };
 }

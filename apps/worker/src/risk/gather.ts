@@ -1,12 +1,13 @@
-import { and, desc, eq, gte } from "drizzle-orm";
-import { evaluateRisk, ok, riskConfig, unavailable, type RiskEvaluation, type RiskInputs } from "@meme-guard/core";
+import { and, desc, eq, gte, isNotNull, ne, sql } from "drizzle-orm";
+import { evaluateRisk, ok, riskConfig, skipped, unavailable, type RiskEvaluation, type RiskField, type RiskInputs } from "@meme-guard/core";
 import { schema, type Database } from "@meme-guard/db";
-import { SOL_MINT, type Providers, type RugCheckReport } from "@meme-guard/providers";
+import { SOL_MINT, type HeliusCreatorTrades, type ProviderResult, type Providers, type RugCheckReport } from "@meme-guard/providers";
 import { creatorRugCount, isLiquidityCollapsed, nextPeak } from "./creators";
 import { countSameNamePeers } from "./narrative";
 import { analyseHolders } from "./wallets";
 
 export const WANTED_KEY = "risk:wanted";
+const EXCHANGE_WALLETS = new Set(riskConfig.hard_filters.same_source_funded_top_holders_max.exchange_wallets.map((w) => w.address));
 
 export async function solUsdPrice(providers: Providers): Promise<number | null> {
   const res = await providers.dexscreener.getTokens("solana", [SOL_MINT]);
@@ -23,6 +24,21 @@ export function sellAmountRaw(opts: { testAmountUsd: number; priceUsd: number | 
     return String(Math.max(1, Math.floor(tokens * 10 ** decimals)));
   }
   return String(10 ** Math.max(decimals - 2, 0));
+}
+
+/** Creator's share of supply bought, and whether they sold. Unknown stays unavailable. */
+export function devInputs(
+  trades: ProviderResult<HeliusCreatorTrades> | null,
+  supplyUi: number | null,
+): { boughtPct: RiskField<number | null>; sold: RiskField<boolean> } {
+  if (!trades) return { boughtPct: unavailable("creators", "creator unknown"), sold: unavailable("creators", "creator unknown") };
+  if (!trades.ok) return { boughtPct: unavailable("helius", trades.error), sold: unavailable("helius", trades.error) };
+  const { boughtUi, sold, complete } = trades.data;
+  return {
+    boughtPct: supplyUi && supplyUi > 0 ? ok((boughtUi / supplyUi) * 100) : unavailable("helius", "token supply unknown"),
+    // An unfinished history can prove a sale, but it cannot prove there was none.
+    sold: sold || complete ? ok(sold) : unavailable("helius", "creator has too many transactions to check"),
+  };
 }
 
 export async function evaluateMint(
@@ -56,68 +72,22 @@ export async function evaluateMint(
   });
   const sellErr = sell.ok ? undefined : sell.error;
 
-  const cachedWallets = new Map<string, { walletAgeDays: number | null; fundingSource: string | null; checkedAt: Date }>();
-  if (rugReport) {
-    const existing = await db
-      .select()
-      .from(schema.walletLinks)
-      .where(and(eq(schema.walletLinks.mint, mint), gte(schema.walletLinks.checkedAt, new Date(now.getTime() - 24 * 60 * 60 * 1000))));
-    for (const row of existing) {
-      cachedWallets.set(row.wallet, { walletAgeDays: row.walletAgeDays, fundingSource: row.fundingSource, checkedAt: row.checkedAt });
-    }
-  }
-
-  const wallets = rugReport
-    ? await analyseHolders({
-        helius: providers.helius,
-        holders: rugReport.topHolders,
-        cached: cachedWallets,
-        insiderGroups: [],
-        freshMaxAgeDays: riskConfig.hard_filters.fresh_wallet_max_age_days.value,
-        now,
-      })
-    : null;
-
-  if (wallets) {
-    for (const row of wallets.rows) {
-      await db
-        .insert(schema.walletLinks)
-        .values({
-          mint,
-          wallet: row.wallet,
-          clusterId: row.clusterId,
-          fundingSource: row.fundingSource,
-          walletAgeDays: row.walletAgeDays,
-          isFresh: row.isFresh,
-          isBundlerFlag: row.isBundlerFlag,
-          checkedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: [schema.walletLinks.mint, schema.walletLinks.wallet],
-          set: {
-            clusterId: row.clusterId,
-            fundingSource: row.fundingSource,
-            walletAgeDays: row.walletAgeDays,
-            isFresh: row.isFresh,
-            isBundlerFlag: row.isBundlerFlag,
-            checkedAt: now,
-          },
-        });
-    }
-  }
-
-  let creatorRugs = 0;
+  let otherRuggedCoins = 0;
   const creatorWallet = rugReport?.creator ?? token?.creatorWallet ?? null;
   if (creatorWallet) {
-    const [creator] = await db.select().from(schema.creators).where(eq(schema.creators.wallet, creatorWallet)).limit(1);
-    creatorRugs = creator?.tokensRugged ?? 0;
+    const [row] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(schema.tokens)
+      .where(and(eq(schema.tokens.creatorWallet, creatorWallet), isNotNull(schema.tokens.rugDetectedAt), ne(schema.tokens.mint, mint)));
+    otherRuggedCoins = row?.n ?? 0;
   }
 
   const latestLiq = token?.latestLiquidityUsd ? Number(token.latestLiquidityUsd) : (rugReport?.liquidityUsd ?? null);
   const peak = nextPeak(token?.peakLiquidityUsd ? Number(token.peakLiquidityUsd) : null, latestLiq);
   const collapsed = isLiquidityCollapsed(peak, latestLiq);
   const ruggedFlag = Boolean(rugReport?.rugged);
-  creatorRugs = creatorRugCount({ recordedRugs: creatorRugs, ruggedFlag, collapsedHere: collapsed && Boolean(creatorWallet) });
+  const thisCoinRugged = collapsed || ruggedFlag || Boolean(token?.rugDetectedAt);
+  const creatorRugs = creatorRugCount({ otherRuggedCoins, thisCoinRugged });
 
   if (creatorWallet) {
     await db
@@ -155,9 +125,9 @@ export async function evaluateMint(
     onBondingCurve: onCurve,
     sellSimulation: sell.ok ? ok(sell.data) : unavailable(sell.source, sellErr),
     largestNonLpHolderPct: rugReport ? ok(rugReport.largestNonLpHolderPct) : unavailable(rug.source, rugErr),
-    freshWalletsInTop20: wallets && !wallets.unverified ? ok(wallets.freshCount) : unavailable("helius", "wallet ages unavailable"),
-    sameSourceFundedTopHolders: wallets && !wallets.unverified ? ok(wallets.maxSameSource) : unavailable("helius", "funding sources unavailable"),
-    bundledClusterSupplyPct: rugReport ? ok(Math.max(rugReport.bundledClusterSupplyPct, wallets?.bundledPct ?? 0)) : unavailable(rug.source, rugErr),
+    freshWalletsInTop20: skipped(),
+    sameSourceFundedTopHolders: skipped(),
+    bundledClusterSupplyPct: rugReport ? ok(rugReport.bundledClusterSupplyPct) : unavailable(rug.source, rugErr),
     creatorPriorRugs: creatorWallet ? ok(creatorRugs) : unavailable("creators", "creator unknown"),
     candles: candles.ok ? ok(candles.data) : unavailable(candles.source, candles.error ?? "candles unavailable"),
     volume24hUsd: ok(money(token?.latestVolume24h)),
@@ -177,8 +147,8 @@ export async function evaluateMint(
           : null,
     ),
     feesPaidSol: unavailable("none", "no fee source"),
-    devBoughtMcapPct: unavailable("helius", "creator swaps not checked"),
-    devSold: unavailable("helius", "creator swaps not checked"),
+    devBoughtMcapPct: skipped(),
+    devSold: skipped(),
     sameNamePeers: unavailable("tokens", "name and symbol unknown"),
   };
 
@@ -191,22 +161,78 @@ export async function evaluateMint(
   );
   if (peers !== null) inputs.sameNamePeers = ok(peers);
 
-  if (creatorWallet) {
-    const swaps = await providers.helius.getSwaps(creatorWallet, mint);
-    if (swaps.ok) {
-      inputs.devSold = ok(swaps.data.some((s) => s.side === "sell"));
-      inputs.devBoughtMcapPct = ok(swaps.data.some((s) => s.side === "buy") ? 5 : 0);
-    } else if (swaps.reason !== "not_configured") {
-      inputs.devSold = unavailable("helius", swaps.error);
-      inputs.devBoughtMcapPct = unavailable("helius", swaps.error);
+  const result = { report: rugReport, creatorWallet, peakLiquidityUsd: peak, rugDetected: thisCoinRugged };
+
+  // Wallet and creator lookups cost about 210 Helius credits. Skip them when a cheaper rule already failed.
+  const early = evaluateRisk(inputs, riskConfig, now);
+  if (early.verdict === "BLOCKED") return { evaluation: early, ...result };
+
+  const cachedWallets = new Map<string, { walletAgeDays: number | null; fundingSource: string | null; checkedAt: Date }>();
+  if (rugReport) {
+    const existing = await db
+      .select()
+      .from(schema.walletLinks)
+      .where(and(eq(schema.walletLinks.mint, mint), gte(schema.walletLinks.checkedAt, new Date(now.getTime() - 24 * 60 * 60 * 1000))));
+    for (const row of existing) {
+      cachedWallets.set(row.wallet, { walletAgeDays: row.walletAgeDays, fundingSource: row.fundingSource, checkedAt: row.checkedAt });
     }
   }
 
-  return {
-    evaluation: evaluateRisk(inputs, riskConfig, now),
-    report: rugReport,
-    creatorWallet,
-    peakLiquidityUsd: peak,
-    rugDetected: collapsed || ruggedFlag,
-  };
+  const wallets = rugReport
+    ? await analyseHolders({
+        helius: providers.helius,
+        holders: rugReport.topHolders,
+        cached: cachedWallets,
+        insiderGroups: [],
+        exchangeWallets: EXCHANGE_WALLETS,
+        freshMaxAgeDays: riskConfig.hard_filters.fresh_wallet_max_age_days.value,
+        now,
+      })
+    : null;
+
+  if (wallets) {
+    for (const row of wallets.rows) {
+      await db
+        .insert(schema.walletLinks)
+        .values({
+          mint,
+          wallet: row.wallet,
+          clusterId: row.clusterId,
+          fundingSource: row.fundingSource,
+          walletAgeDays: row.walletAgeDays,
+          isFresh: row.isFresh,
+          isBundlerFlag: row.isBundlerFlag,
+          checkedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [schema.walletLinks.mint, schema.walletLinks.wallet],
+          set: {
+            clusterId: row.clusterId,
+            fundingSource: row.fundingSource,
+            walletAgeDays: row.walletAgeDays,
+            isFresh: row.isFresh,
+            isBundlerFlag: row.isBundlerFlag,
+            checkedAt: now,
+          },
+        });
+    }
+  }
+
+  if (wallets && !wallets.unverified) {
+    inputs.freshWalletsInTop20 = ok(wallets.freshCount);
+    inputs.sameSourceFundedTopHolders = ok(wallets.maxSameSource);
+  } else {
+    inputs.freshWalletsInTop20 = unavailable("helius", "wallet ages unavailable");
+    inputs.sameSourceFundedTopHolders = unavailable("helius", "funding sources unavailable");
+  }
+  if (rugReport && wallets) {
+    inputs.bundledClusterSupplyPct = ok(Math.max(rugReport.bundledClusterSupplyPct, wallets.bundledPct));
+  }
+
+  const trades = creatorWallet ? await providers.helius.getCreatorTrades(creatorWallet, mint) : null;
+  const dev = devInputs(trades, asset.ok ? asset.data.supplyUi : null);
+  inputs.devBoughtMcapPct = dev.boughtPct;
+  inputs.devSold = dev.sold;
+
+  return { evaluation: evaluateRisk(inputs, riskConfig, now), ...result };
 }

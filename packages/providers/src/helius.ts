@@ -8,15 +8,19 @@ import { fail, succeed, type ProviderDeps, type ProviderResult } from "./types";
  * Phase 1 uses:
  *   - DAS getAsset         -> token metadata, supply, decimals, mint and freeze authority
  *   - getTokenLargestAccounts -> top 20 token accounts (holders list for the detail page)
- * Wallet age and funding source (Wallet API) arrive in Phase 2.
+ *   - getTransactionsForAddress -> a wallet's first transaction (age, funder) and a
+ *     creator's trades in one coin. 10 credits a call, on every plan.
+ *     https://www.helius.dev/docs/api-reference/rpc/http/gettransactionsforaddress
  *
  * Optional provider: without HELIUS_API_KEY every call returns not_configured,
  * which downstream must treat as UNVERIFIED, never as a pass.
  */
 
 export const HELIUS_RPC_URL = "https://mainnet.helius-rpc.com";
-export const HELIUS_API_URL = "https://api.helius.xyz";
 const LIMIT_PER_MINUTE = 300;
+/** History calls read archived blocks and can take much longer than other RPC calls. */
+const HISTORY_TIMEOUT_MS = 20_000;
+const CREATOR_TX_LIMIT = 100;
 
 const rpcEnvelope = <T extends z.ZodTypeAny>(result: T) =>
   z.object({
@@ -99,26 +103,81 @@ export interface HeliusFirstTx {
   fundingSource: string | null;
 }
 
-const fundedBySchema = z
-  .object({
-    funder: z.string(),
-    signature: z.string(),
-    timestamp: z.number().nullable().optional(),
-  })
-  .passthrough();
+const tokenBalanceSchema = z.object({
+  accountIndex: z.number(),
+  mint: z.string(),
+  owner: z.string().nullable().optional(),
+  uiTokenAmount: z.object({ amount: z.string(), decimals: z.number() }),
+});
 
-export interface HeliusSwap {
-  signature: string;
-  timestamp: number | null;
-  side: "buy" | "sell" | "unknown";
+const historyTxSchema = z.object({
+  blockTime: z.number().nullable().optional(),
+  transaction: z.object({
+    signatures: z.array(z.string()).min(1),
+    message: z.object({ accountKeys: z.array(z.object({ pubkey: z.string() })) }),
+  }),
+  meta: z
+    .object({
+      preBalances: z.array(z.number()),
+      postBalances: z.array(z.number()),
+      preTokenBalances: z.array(tokenBalanceSchema).nullable().optional(),
+      postTokenBalances: z.array(tokenBalanceSchema).nullable().optional(),
+    })
+    .nullable()
+    .optional(),
+});
+type HistoryTx = z.infer<typeof historyTxSchema>;
+
+const historySchema = z.object({ data: z.array(historyTxSchema), paginationToken: z.string().nullable().optional() });
+
+export interface HeliusCreatorTrades {
+  /** Sum of the coin received by the creator, in whole tokens. */
+  boughtUi: number;
+  /** True when any of the coin left the creator, by sale or transfer. */
+  sold: boolean;
+  /** False when there were more transactions than one page holds. */
+  complete: boolean;
+}
+
+/**
+ * Who paid for a wallet's first transaction. When the wallet received SOL, that is
+ * the account that lost the most SOL. Otherwise it is whoever paid the fee.
+ */
+export function funderOf(tx: HistoryTx, wallet: string): string | null {
+  const keys = tx.transaction.message.accountKeys.map((k) => k.pubkey);
+  const payer = keys[0] && keys[0] !== wallet ? keys[0] : null;
+  if (!tx.meta) return payer;
+  const { preBalances, postBalances } = tx.meta;
+  const change = (i: number) => (postBalances[i] ?? 0) - (preBalances[i] ?? 0);
+  const own = keys.indexOf(wallet);
+  if (own < 0 || change(own) <= 0) return payer;
+  let funder: string | null = null;
+  let biggestLoss = 0;
+  keys.forEach((key, i) => {
+    if (key !== wallet && change(i) < biggestLoss) {
+      biggestLoss = change(i);
+      funder = key;
+    }
+  });
+  return funder ?? payer;
+}
+
+/** How much of `mint` one owner gained (positive) or lost in a transaction, in whole tokens. */
+export function tokenChange(tx: HistoryTx, owner: string, mint: string): number {
+  const total = (rows: z.infer<typeof tokenBalanceSchema>[] | null | undefined) =>
+    (rows ?? [])
+      .filter((b) => b.owner === owner && b.mint === mint)
+      .reduce((sum, b) => sum + Number(b.uiTokenAmount.amount) / 10 ** b.uiTokenAmount.decimals, 0);
+  return total(tx.meta?.postTokenBalances) - total(tx.meta?.preTokenBalances);
 }
 
 export interface HeliusProvider {
   isConfigured(): boolean;
   getAsset(mint: string): Promise<ProviderResult<HeliusAsset>>;
   getTokenLargestAccounts(mint: string): Promise<ProviderResult<HeliusLargestAccount[]>>;
+  /** Oldest transaction of a wallet. Null means the wallet has no history at all. */
   getFirstTransaction(address: string): Promise<ProviderResult<HeliusFirstTx | null>>;
-  getSwaps(address: string, mint: string): Promise<ProviderResult<HeliusSwap[]>>;
+  getCreatorTrades(creator: string, mint: string): Promise<ProviderResult<HeliusCreatorTrades>>;
 }
 
 export function createHelius(deps: ProviderDeps, client?: ProviderClient): HeliusProvider {
@@ -138,17 +197,7 @@ export function createHelius(deps: ProviderDeps, client?: ProviderClient): Heliu
       deps,
     );
 
-  const api = createProviderClient(
-    {
-      name: "helius",
-      baseUrl: deps.env.HELIUS_API_URL ?? HELIUS_API_URL,
-      rateLimitPerMinute: LIMIT_PER_MINUTE,
-      timeoutMs: 8000,
-    },
-    deps,
-  );
-
-  async function rpc<T>(method: string, params: unknown, schema: z.ZodType<T>, cache: { parts: Array<string | number>; ttlSeconds: number }) {
+  async function rpc<T>(method: string, params: unknown, schema: z.ZodType<T>, cache: { parts: Array<string | number>; ttlSeconds: number }, timeoutMs?: number) {
     const res = await http.request({
       path: "/",
       method: "POST",
@@ -156,6 +205,7 @@ export function createHelius(deps: ProviderDeps, client?: ProviderClient): Heliu
       body: { jsonrpc: "2.0", id: "meme-guard", method, params },
       schema: rpcEnvelope(schema),
       cache: { parts: [method, ...cache.parts], ttlSeconds: cache.ttlSeconds },
+      timeoutMs,
     });
     if (!res.ok) return res as ProviderResult<T>;
     if (res.data.error || res.data.result === undefined) {
@@ -165,6 +215,16 @@ export function createHelius(deps: ProviderDeps, client?: ProviderClient): Heliu
       return fail<T>("helius", reason, msg);
     }
     return succeed<T>("helius", res.data.result, res.fromCache);
+  }
+
+  function history(address: string, options: Record<string, unknown>, cache: { parts: string[]; ttlSeconds: number }) {
+    return rpc(
+      "getTransactionsForAddress",
+      [address, { transactionDetails: "full", encoding: "jsonParsed", maxSupportedTransactionVersion: 1, ...options }],
+      historySchema,
+      cache,
+      HISTORY_TIMEOUT_MS,
+    );
   }
 
   return {
@@ -209,64 +269,34 @@ export function createHelius(deps: ProviderDeps, client?: ProviderClient): Heliu
 
     async getFirstTransaction(address) {
       if (!configured) return notConfigured();
-      const res = await api.request({
-        path: `/v1/wallet/${address}/funded-by`,
-        query: { "api-key": apiKey },
-        schema: fundedBySchema,
-        cache: { parts: ["funded-by", address], ttlSeconds: 86_400 },
-        notFoundStatuses: [404],
-      });
-      if (!res.ok) {
-        if (res.reason === "not_found") return succeed("helius", null, false);
-        return res;
-      }
+      const res = await history(address, { sortOrder: "asc", limit: 1 }, { parts: ["first", address], ttlSeconds: 86_400 });
+      if (!res.ok) return res;
+      const tx = res.data.data[0];
       return succeed(
         "helius",
-        { signature: res.data.signature, timestamp: res.data.timestamp ?? null, fundingSource: res.data.funder },
+        tx ? { signature: tx.transaction.signatures[0]!, timestamp: tx.blockTime ?? null, fundingSource: funderOf(tx, address) } : null,
         res.fromCache,
       );
     },
 
-    async getSwaps(address, mint) {
+    async getCreatorTrades(creator, mint) {
       if (!configured) return notConfigured();
-      const res = await api.request({
-        path: `/v0/addresses/${address}/transactions`,
-        query: { "api-key": apiKey, type: "SWAP", limit: 20 },
-        schema: enhancedTxArraySchema,
-        cache: { parts: ["swaps", address, mint], ttlSeconds: 300 },
-      });
+      const res = await history(
+        creator,
+        { sortOrder: "asc", limit: CREATOR_TX_LIMIT, filters: { status: "succeeded", tokenTransfer: { mint } } },
+        { parts: ["creator", creator, mint], ttlSeconds: 300 },
+      );
       if (!res.ok) return res;
-      return succeed("helius", res.data.map((tx) => ({ signature: tx.signature, timestamp: tx.timestamp ?? null, side: swapSide(tx, mint) })), res.fromCache);
+      const changes = res.data.data.map((tx) => tokenChange(tx, creator, mint));
+      return succeed(
+        "helius",
+        {
+          boughtUi: changes.reduce((sum, c) => sum + Math.max(0, c), 0),
+          sold: changes.some((c) => c < 0),
+          complete: !res.data.paginationToken || res.data.data.length < CREATOR_TX_LIMIT,
+        },
+        res.fromCache,
+      );
     },
   };
-}
-
-const enhancedTxSchema = z
-  .object({
-    signature: z.string(),
-    timestamp: z.number().nullable().optional(),
-    type: z.string().optional(),
-    nativeTransfers: z
-      .array(z.object({ fromUserAccount: z.string().nullable().optional(), toUserAccount: z.string().nullable().optional(), amount: z.number().optional() }))
-      .optional(),
-    tokenTransfers: z
-      .array(
-        z.object({
-          mint: z.string().optional(),
-          fromUserAccount: z.string().nullable().optional(),
-          toUserAccount: z.string().nullable().optional(),
-        }),
-      )
-      .optional(),
-  })
-  .passthrough();
-const enhancedTxArraySchema = z.array(enhancedTxSchema);
-
-export function swapSide(tx: z.infer<typeof enhancedTxSchema>, mint: string): "buy" | "sell" | "unknown" {
-  const transfers = tx.tokenTransfers ?? [];
-  const received = transfers.some((t) => t.mint === mint && t.toUserAccount);
-  const sent = transfers.some((t) => t.mint === mint && t.fromUserAccount);
-  if (received && !sent) return "buy";
-  if (sent && !received) return "sell";
-  return "unknown";
 }

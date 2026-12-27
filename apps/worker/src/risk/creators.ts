@@ -9,9 +9,7 @@ export function nextPeak(currentPeak: number | null, latestUsd: number | null): 
   return Math.max(currentPeak, latestUsd);
 }
 
-export function creatorRugCount(opts: { recordedRugs: number; ruggedFlag: boolean; collapsedHere: boolean }): number {
-  let n = opts.recordedRugs;
-  if (opts.ruggedFlag) n = Math.max(n, 1);
-  if (opts.collapsedHere) n = Math.max(n, opts.recordedRugs + 1, opts.ruggedFlag ? 1 : 0);
-  return n;
+/** Rugged coins by one creator. Each coin counts once, however often it is checked. */
+export function creatorRugCount(opts: { otherRuggedCoins: number; thisCoinRugged: boolean }): number {
+  return opts.otherRuggedCoins + (opts.thisCoinRugged ? 1 : 0);
 }

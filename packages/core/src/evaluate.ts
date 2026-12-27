@@ -2,12 +2,12 @@ import type { Verdict } from "@meme-guard/shared-types";
 import type { RiskConfig } from "./config";
 import { hardFilterVerdict, runHardFilters } from "./filters";
 import { combineScore, scoreBand, scoreFactors } from "./scoring";
-import type { RiskEvaluation, RiskInputs } from "./types";
+import { SKIPPED_SOURCE, type RiskEvaluation, type RiskInputs } from "./types";
 
 export function collectUnavailableSources(inputs: RiskInputs): string[] {
   const sources = new Set<string>();
   for (const field of Object.values(inputs)) {
-    if (field && typeof field === "object" && "status" in field && field.status === "unavailable") {
+    if (field && typeof field === "object" && "status" in field && field.status === "unavailable" && field.source !== SKIPPED_SOURCE) {
       sources.add(field.source);
     }
   }

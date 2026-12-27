@@ -1,5 +1,5 @@
 {
-  "config_version": "2026.11.10-1",
+  "config_version": "2026.12.27-1",
   "notes": "Starting values from docs/SPEC.md section 6. fees_paid_vs_mcap stays disabled until a real fee-paid source exists (volume times a constant would invent data). social_legitimacy stays at weight 0 until decision hooks are reviewed. Helius/Birdeye-dependent rules (fresh_wallets, same_source_funded, honeypot_pattern, chart_authenticity) are on for paid keys. A disabled rule records a pass and must not be treated as a check that ran.",
   "hard_filters": {
     "mint_authority_revoked": { "required": true, "source": "RugCheck / Helius" },
@@ -18,7 +18,16 @@
     "largest_non_lp_holder_pct_max": { "value": 3.5, "source": "RugCheck / Birdeye" },
     "fresh_wallets_in_top_20_max": { "value": 3, "source": "Helius", "enabled": true },
     "fresh_wallet_max_age_days": { "value": 7, "source": "Helius" },
-    "same_source_funded_top_holders_max": { "value": 3, "source": "Helius", "enabled": true },
+    "same_source_funded_top_holders_max": {
+      "value": 3,
+      "source": "Helius",
+      "enabled": true,
+      "exchange_wallets": [
+        { "address": "is6MTRHEgyFLNTfYcuV4QBWLjrZBfmhVNYR6ccgr8KV", "exchange": "OKX", "source": "DefiLlama-Adapters projects/okex/index.js, read 2026-12-27" },
+        { "address": "BmFdpraQhkiDQE6SnfG5omcA1VwzqfXrwtNYBwWTymy6", "exchange": "KuCoin", "source": "DefiLlama-Adapters projects/kucoin/index.js, read 2026-12-27" },
+        { "address": "u6PJ8DtQuPFnfmwHbGFULQ4u4EgjDiyYKjVEsynXq2w", "exchange": "Gate", "source": "DefiLlama-Adapters projects/gate-io/index.js, read 2026-12-27" }
+      ]
+    },
     "bundled_cluster_supply_pct_max": { "value": 20, "source": "RugCheck insider networks or own clusters" },
     "creator_prior_rugs_max": { "value": 0, "source": "creators table" },
     "honeypot_pattern": {

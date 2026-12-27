@@ -36,7 +36,6 @@ export const providerKeysSchema = z.object({
   GECKOTERMINAL_BASE_URL: optionalUrl,
   BIRDEYE_BASE_URL: optionalUrl,
   HELIUS_RPC_URL: optionalUrl,
-  HELIUS_API_URL: optionalUrl,
   RUGCHECK_BASE_URL: optionalUrl,
   JUPITER_BASE_URL: optionalUrl,
   KAITO_API_KEY: optionalKey,

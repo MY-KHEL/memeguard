@@ -64,29 +64,58 @@ describe("helius", () => {
     expect(res.ok && res.data[0]).toEqual({ tokenAccount: "TA1", amountRaw: "500", uiAmount: 5, decimals: 2 });
   });
 
-  it("maps funded-by to age and funding source", async () => {
-    const body = { funder: "FUNDER", signature: "SIG", timestamp: 1_700_000_000 };
-    const { deps, calls } = testDeps([jsonResponse(body)], { HELIUS_API_KEY: "KEY" });
+  const history = (data: unknown[], paginationToken: string | null = null) => jsonResponse({ jsonrpc: "2.0", id: "1", result: { data, paginationToken } });
+  // Same shape as a real getTransactionsForAddress response with full details and jsonParsed encoding.
+  const tx = (keys: string[], pre: number[], post: number[], tokens: { pre?: unknown[]; post?: unknown[] } = {}) => ({
+    slot: 1,
+    transactionIndex: 0,
+    blockTime: 1_700_000_000,
+    transaction: { signatures: ["SIG"], message: { accountKeys: keys.map((pubkey) => ({ pubkey, signer: false, writable: true, source: "transaction" })) } },
+    meta: { err: null, preBalances: pre, postBalances: post, preTokenBalances: tokens.pre ?? [], postTokenBalances: tokens.post ?? [] },
+  });
+  const held = (owner: string, amount: string, mint = "MINT") => ({ accountIndex: 1, mint, owner, uiTokenAmount: { amount, decimals: 6 } });
+
+  it("reads wallet age and funder from the oldest transaction", async () => {
+    // A relayer pays the fee; the SOL itself comes from FUNDER.
+    const { deps, calls } = testDeps([history([tx(["RELAYER", "FUNDER", "WALLET"], [100, 9000, 0], [95, 1000, 8000])])], { HELIUS_API_KEY: "KEY" });
     const res = await createHelius(deps).getFirstTransaction("WALLET");
-    expect(calls[0]?.url).toContain("https://api.helius.xyz/v1/wallet/WALLET/funded-by");
-    expect(calls[0]?.url).not.toContain("sort-order=asc");
+    expect(JSON.parse(String(calls[0]?.init?.body))).toMatchObject({
+      method: "getTransactionsForAddress",
+      params: ["WALLET", { transactionDetails: "full", sortOrder: "asc", limit: 1, encoding: "jsonParsed", maxSupportedTransactionVersion: 1 }],
+    });
     expect(res.ok && res.data).toEqual({ signature: "SIG", timestamp: 1_700_000_000, fundingSource: "FUNDER" });
   });
 
-  it("returns null when Helius has no funding record", async () => {
-    const { deps } = testDeps([jsonResponse({ error: "not found" }, 404)], { HELIUS_API_KEY: "KEY" });
+  it("falls back to the fee payer when the wallet received no SOL", async () => {
+    const { deps } = testDeps([history([tx(["PAYER", "WALLET"], [100, 0], [90, 0])])], { HELIUS_API_KEY: "KEY" });
     const res = await createHelius(deps).getFirstTransaction("WALLET");
-    expect(res.ok).toBe(true);
-    if (res.ok) expect(res.data).toBeNull();
+    expect(res.ok && res.data?.fundingSource).toBe("PAYER");
   });
 
-  it("classifies SWAP token transfers as buy or sell", async () => {
-    const body = [
-      { signature: "B", timestamp: 1, tokenTransfers: [{ mint: "MINT", toUserAccount: "WALLET" }] },
-      { signature: "S", timestamp: 2, tokenTransfers: [{ mint: "MINT", fromUserAccount: "WALLET" }] },
-    ];
-    const { deps } = testDeps([jsonResponse(body)], { HELIUS_API_KEY: "KEY" });
-    const res = await createHelius(deps).getSwaps("WALLET", "MINT");
-    expect(res.ok && res.data.map((s) => s.side)).toEqual(["buy", "sell"]);
+  it("returns null for a wallet without history and fails when the lookup fails", async () => {
+    const empty = await createHelius(testDeps([history([])], { HELIUS_API_KEY: "KEY" }).deps).getFirstTransaction("WALLET");
+    expect(empty.ok && empty.data).toBeNull();
+    const error = jsonResponse({ jsonrpc: "2.0", id: "1", error: { code: -32603, message: "internal" } });
+    const failed = await createHelius(testDeps([error], { HELIUS_API_KEY: "KEY" }).deps).getFirstTransaction("WALLET");
+    expect(failed.ok).toBe(false);
+  });
+
+  it("adds up what the creator bought and notices a sale", async () => {
+    const buy = tx(["CREATOR"], [10], [5], { post: [held("CREATOR", "3000000"), held("POOL", "9000000"), held("CREATOR", "7000000", "OTHER")] });
+    const sell = tx(["CREATOR"], [5], [9], { pre: [held("CREATOR", "3000000")], post: [held("CREATOR", "1000000")] });
+    const { deps, calls } = testDeps([history([buy]), history([buy, sell])], { HELIUS_API_KEY: "KEY" });
+    const helius = createHelius(deps);
+    const bought = await helius.getCreatorTrades("CREATOR", "MINT");
+    expect(bought.ok && bought.data).toEqual({ boughtUi: 3, sold: false, complete: true });
+    expect(JSON.parse(String(calls[0]?.init?.body)).params[1].filters).toEqual({ status: "succeeded", tokenTransfer: { mint: "MINT" } });
+    const sold = await helius.getCreatorTrades("CREATOR", "MINT2");
+    expect(sold.ok && sold.data).toEqual({ boughtUi: 0, sold: false, complete: true });
+  });
+
+  it("reports a sale and an incomplete page", async () => {
+    const sell = tx(["CREATOR"], [5], [9], { pre: [held("CREATOR", "3000000")], post: [held("CREATOR", "1000000")] });
+    const { deps } = testDeps([history(Array.from({ length: 100 }, () => sell), "1:1")], { HELIUS_API_KEY: "KEY" });
+    const res = await createHelius(deps).getCreatorTrades("CREATOR", "MINT");
+    expect(res.ok && res.data).toEqual({ boughtUi: 0, sold: true, complete: false });
   });
 });

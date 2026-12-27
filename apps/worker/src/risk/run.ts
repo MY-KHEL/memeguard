@@ -148,7 +148,7 @@ export function createRiskWorker(deps: {
       .set({
         creatorWallet: creatorWallet ?? undefined,
         peakLiquidityUsd: peakLiquidityUsd !== null ? String(peakLiquidityUsd) : undefined,
-        rugDetectedAt: rugDetected ? current : undefined,
+        rugDetectedAt: rugDetected ? sql`coalesce(${schema.tokens.rugDetectedAt}, ${current.toISOString()}::timestamptz)` : undefined,
       })
       .where(eq(schema.tokens.mint, mint));
     });
