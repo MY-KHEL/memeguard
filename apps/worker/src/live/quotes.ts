@@ -3,11 +3,15 @@ import type { Database } from "@meme-guard/db";
 import { pickBestPair, type Providers } from "@meme-guard/providers";
 import { tradingConfig } from "@meme-guard/trading";
 import { withDbWrite } from "../db-lock";
+import { heldMints, rotate } from "../held";
 import type { Logger } from "../logger";
 import type { LiveBus } from "./bus";
 import { toNumeric, toPct } from "../scanner/enrich";
 
 const QUOTE_CHUNK = 30;
+/** At most 3 DexScreener batches every 5 seconds. A longer list takes several turns. */
+const HELD_INTERVAL_MS = 5_000;
+const HELD_PER_TURN = 90;
 
 function chunk<T>(items: T[], size: number): T[][] {
   const out: T[][] = [];
@@ -33,6 +37,8 @@ export function createLiveQuotes(deps: {
   let timer: NodeJS.Timeout | null = null;
   let stopped = false;
   const publishedVerdict = new Map<string, string>();
+  let lastHeldAt = 0;
+  let heldCursor = 0;
 
   async function publishVerdicts(mints: string[]) {
     const kept = new Set(mints);
@@ -70,14 +76,25 @@ export function createLiveQuotes(deps: {
     }
   }
 
+  /** Held coins need prices for stop alerts even when nobody has the page open. */
+  async function heldTurn(): Promise<string[]> {
+    if (Date.now() - lastHeldAt < HELD_INTERVAL_MS) return [];
+    lastHeldAt = Date.now();
+    const { batch, next } = rotate(await heldMints(deps.db), heldCursor, HELD_PER_TURN);
+    heldCursor = next;
+    return batch;
+  }
+
   async function tick() {
-    const mints = await deps.bus.watchedMints(deps.maxWatched);
-    if (mints.length === 0) return;
-    try {
-      await publishVerdicts(mints);
-    } catch (error) {
-      deps.log.warn({ err: String(error) }, "live verdict publish failed");
+    const watched = await deps.bus.watchedMints(deps.maxWatched);
+    if (watched.length > 0) {
+      try {
+        await publishVerdicts(watched);
+      } catch (error) {
+        deps.log.warn({ err: String(error) }, "live verdict publish failed");
+      }
     }
+    const mints = [...new Set([...watched, ...(await heldTurn())])];
     for (const part of chunk(mints, QUOTE_CHUNK)) {
       if (stopped) return;
       await publishQuoteChunk(part);

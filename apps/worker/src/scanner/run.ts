@@ -3,6 +3,7 @@ import { schema, type Database } from "@meme-guard/db";
 import type { Providers } from "@meme-guard/providers";
 import type { ScannerStats } from "@meme-guard/shared-types";
 import { withDbWrite } from "../db-lock";
+import { heldMints } from "../held";
 import type { Logger } from "../logger";
 import { discoverTokens } from "./discover";
 import { buildRows, emptyTokenRow, groupPairsByMint, type SnapshotRow, type TokenUpsertRow } from "./enrich";
@@ -10,7 +11,7 @@ import { buildRows, emptyTokenRow, groupPairsByMint, type SnapshotRow, type Toke
 /**
  * Scanner loop (docs/SPEC.md 6.1). One cycle:
  *   1. discover candidate mints from listing endpoints
- *   2. load tracked mints still inside the refresh window, stalest first
+ *   2. load every held mint, then tracked mints still inside the refresh window, stalest first
  *   3. one DexScreener batch call per 30 mints, map to rows
  *   4. upsert tokens, insert snapshots
  *   5. once a day, delete snapshots past retention
@@ -158,9 +159,10 @@ export function createScanner(deps: ScannerDeps): Scanner {
       });
       for (const e of discovery.errors) log.warn(e, "discovery source failed");
 
+      const held = await heldMints(db);
       const tracked = await loadTrackedMints(current);
       const discoveredPairs = new Map(discovery.tokens.map((t) => [t.mint, t.pairAddress]));
-      const mints = [...new Set([...discovery.tokens.map((t) => t.mint), ...tracked])].slice(0, maxRefresh);
+      const mints = [...new Set([...held, ...discovery.tokens.map((t) => t.mint), ...tracked])].slice(0, Math.max(maxRefresh, held.length));
 
       const market = mints.length > 0 ? await providers.dexscreener.getTokens("solana", mints) : null;
       const byMint = market?.ok ? groupPairsByMint(market.data) : new Map();
