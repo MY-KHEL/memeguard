@@ -32,7 +32,6 @@ export interface ScannerDeps {
   log: Logger;
   config: ScannerConfig;
   now?: () => Date;
-  onAfterCycle?: (mints: string[]) => Promise<unknown>;
   onMarketRows?: (rows: TokenUpsertRow[]) => Promise<unknown>;
 }
 
@@ -148,10 +147,9 @@ export function createScanner(deps: ScannerDeps): Scanner {
     return row?.n ?? 0;
   }
 
-  async function runOnce(): Promise<string[]> {
+  async function runOnce(): Promise<void> {
     const started = performance.now();
     const current = now();
-    let scannedMints: string[] = [];
     try {
       const discovery = await discoverTokens({
         dexscreener: providers.dexscreener,
@@ -163,7 +161,6 @@ export function createScanner(deps: ScannerDeps): Scanner {
       const tracked = await loadTrackedMints(current);
       const discoveredPairs = new Map(discovery.tokens.map((t) => [t.mint, t.pairAddress]));
       const mints = [...new Set([...discovery.tokens.map((t) => t.mint), ...tracked])].slice(0, maxRefresh);
-      scannedMints = mints;
 
       const market = mints.length > 0 ? await providers.dexscreener.getTokens("solana", mints) : null;
       const byMint = market?.ok ? groupPairsByMint(market.data) : new Map();
@@ -210,11 +207,9 @@ export function createScanner(deps: ScannerDeps): Scanner {
         },
         "scan cycle complete",
       );
-      return scannedMints;
     } catch (error) {
       stats.lastError = clipError(error);
       log.error({ err: stats.lastError }, "scan cycle failed");
-      return scannedMints;
     } finally {
       stats.lastRunAt = current.toISOString();
       stats.lastCycleMs = Math.round(performance.now() - started);
@@ -224,19 +219,12 @@ export function createScanner(deps: ScannerDeps): Scanner {
   async function runCycle(): Promise<ScannerStats> {
     if (running) return stats;
     running = true;
-    let scannedMints: string[] = [];
-    const work = runOnce()
-      .then((mints) => {
-        scannedMints = mints;
-      })
-      .finally(() => {
-        running = false;
-      });
+    const work = runOnce().finally(() => {
+      running = false;
+    });
 
-    let timedOut = false;
     const timeout = new Promise<void>((resolve) => {
       const id = setTimeout(() => {
-        timedOut = true;
         stats.lastError = `scan cycle timed out after ${CYCLE_TIMEOUT_MS}ms`;
         stats.lastRunAt = now().toISOString();
         log.error({ timeoutMs: CYCLE_TIMEOUT_MS }, "scan cycle timed out; next interval will skip until this one finishes");
@@ -246,13 +234,6 @@ export function createScanner(deps: ScannerDeps): Scanner {
     });
 
     await Promise.race([work, timeout]);
-    if (!timedOut && !stats.lastError && deps.onAfterCycle) {
-      try {
-        await deps.onAfterCycle(scannedMints);
-      } catch (error) {
-        log.error({ err: String(error) }, "after-scan hook failed");
-      }
-    }
     return stats;
   }
 

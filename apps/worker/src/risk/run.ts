@@ -8,15 +8,20 @@ import { withDbWrite } from "../db-lock";
 import type { Logger } from "../logger";
 import { cheapGate, type CheapMarket } from "./cheap";
 import { evaluateMint, solUsdPrice, WANTED_KEY } from "./gather";
+import { isDue, isPriority, nextAfterMarketRefusal, nextCheckAt, orderQueue, type QueueRow, type StoredVerdict } from "./queue";
 
 export interface RiskWorkerConfig {
   refreshMinutes: number;
   perCycle: number;
+  /** Background checks stop for the day here. Wanted and held coins continue. */
+  heliusDailyCredits: number;
 }
 
+/** The scanner has refreshed the coin's market data within this time. */
+const FOLLOWED_MS = 60 * 60_000;
+
 export interface RiskWorker {
-  /** `book` is the mint list the scanner just refreshed. Wanted mints are always included. */
-  runCycle(book?: string[]): Promise<RiskStats>;
+  runCycle(): Promise<RiskStats>;
   stats(): RiskStats;
 }
 
@@ -37,6 +42,8 @@ export function createRiskWorker(deps: {
     lastCycleMs: null,
     evaluatedLastCycle: 0,
     reportsTotal: 0,
+    waiting: 0,
+    paused: false,
     lastError: null,
   };
 
@@ -49,56 +56,65 @@ export function createRiskWorker(deps: {
     }
   }
 
-  async function staleMints(current: Date): Promise<string[]> {
-    const cutoff = new Date(current.getTime() - config.refreshMinutes * 60_000).toISOString();
-    const stale = await db.execute<{ mint: string }>(sql`
-      select t.mint
-      from tokens t
-      left join lateral (
-        select ts from risk_reports r where r.mint = t.mint order by r.ts desc limit 1
-      ) latest on true
-      where latest.ts is null or latest.ts < ${cutoff}::timestamptz
-      order by latest.ts asc nulls first, t.first_seen_at desc
-      limit 200
-    `);
-    return stale.map((r) => r.mint);
-  }
-
-  async function loadMarkets(mints: string[]): Promise<MarketRow[]> {
-    const out: MarketRow[] = [];
-    for (let i = 0; i < mints.length; i += 100) {
-      const chunk = mints.slice(i, i + 100);
-      const rows = await db.execute(sql`
-        select t.mint,
-               t.latest_volume_24h,
-               t.latest_market_cap,
-               t.latest_liquidity_usd,
-               t.created_at,
-               t.first_seen_at,
-               snap.volume_5m,
-               snap.volume_1h,
-               latest.verdict as latest_verdict,
-               latest.ts as latest_ts
+  /** Coins to consider: asked for, held, or still followed by the scanner. */
+  async function loadCandidates(wanted: string[], current: Date): Promise<Candidate[]> {
+    const followedSince = new Date(current.getTime() - FOLLOWED_MS).toISOString();
+    const isWanted = wanted.length > 0 ? sql`t.mint in (${sql.join(wanted.map((mint) => sql`${mint}`), sql`, `)})` : sql`false`;
+    const rows = await db.execute(sql`
+      select c.*, snap.volume_5m, snap.volume_1h
+      from (
+        select t.mint, t.latest_volume_24h, t.latest_market_cap, t.latest_liquidity_usd, t.created_at, t.first_seen_at,
+               t.risk_checked_at, t.risk_next_check_at,
+               ${isWanted} as wanted,
+               exists (select 1 from positions p where p.mint = t.mint and p.status = 'open') as held,
+               latest.verdict as latest_verdict
         from tokens t
         left join lateral (
-          select volume_5m, volume_1h
-          from token_snapshots s
-          where s.mint = t.mint
-          order by s.ts desc
-          limit 1
-        ) snap on true
-        left join lateral (
-          select verdict, ts
-          from risk_reports r
-          where r.mint = t.mint
-          order by r.ts desc
-          limit 1
+          select verdict from risk_reports r where r.mint = t.mint order by r.ts desc limit 1
         ) latest on true
-        where t.mint in (${sql.join(chunk.map((mint) => sql`${mint}`), sql`, `)})
-      `);
-      out.push(...(rows as unknown as MarketRow[]));
+        where ${isWanted}
+           or t.last_snapshot_at > ${followedSince}::timestamptz
+           or exists (select 1 from positions p where p.mint = t.mint and p.status = 'open')
+      ) c
+      left join lateral (
+        select volume_5m, volume_1h from token_snapshots s where s.mint = c.mint order by s.ts desc limit 1
+      ) snap on true
+    `);
+    return (rows as unknown as MarketRow[]).map((row) => ({
+      mint: row.mint,
+      wanted: Boolean(row.wanted),
+      held: Boolean(row.held),
+      verdict: row.latest_verdict,
+      checkedAt: asDate(row.risk_checked_at),
+      nextCheckAt: asDate(row.risk_next_check_at),
+      market: row,
+    }));
+  }
+
+  /** Records the check even when no report was written, so the coin waits its turn. */
+  async function finishCheck(row: Candidate, at: Date, next: Date) {
+    await withDbWrite(() =>
+      db
+        .update(schema.tokens)
+        .set({ riskCheckedAt: at, riskNextCheckAt: next })
+        .where(eq(schema.tokens.mint, row.mint)),
+    );
+    if (row.wanted) await forgetWanted([row.mint]);
+  }
+
+  async function forgetWanted(mints: string[]) {
+    if (mints.length === 0) return;
+    try {
+      await redis.srem(WANTED_KEY, ...mints);
+    } catch {
+      // Redis down is already visible on health; the check itself is stored.
     }
-    return out;
+  }
+
+  /** True once background checks have used today's share of Helius credits. */
+  async function overDailyCeiling(): Promise<boolean> {
+    const usage = await providers.usage.today();
+    return (usage?.find((u) => u.provider === "helius")?.credits ?? 0) >= config.heliusDailyCredits;
   }
 
   async function writeCheap(mint: string, current: Date, reasons: RuleResult[], verdict: "BLOCKED" | "UNVERIFIED") {
@@ -117,11 +133,6 @@ export function createRiskWorker(deps: {
       rawSources: { cheapGate: true },
       configVersion: CONFIG_VERSION,
     }));
-    try {
-      await redis.srem(WANTED_KEY, mint);
-    } catch {
-      // Redis down is already visible on health; the report is stored.
-    }
   }
 
   async function persist(mint: string, current: Date) {
@@ -152,16 +163,11 @@ export function createRiskWorker(deps: {
       })
       .where(eq(schema.tokens.mint, mint));
     });
-    try {
-      await redis.srem(WANTED_KEY, mint);
-    } catch {
-      // Redis down is already visible on health; the report is stored.
-    }
     return evaluation;
   }
 
   return {
-    async runCycle(book?: string[]) {
+    async runCycle() {
       if (running) return stats;
       running = true;
       const current = now();
@@ -169,37 +175,40 @@ export function createRiskWorker(deps: {
       let evaluated = 0;
       try {
         const wanted = await wantedMints();
-        const scanned = book && book.length > 0 ? book : await staleMints(current);
-        const mints = [...new Set([...wanted, ...scanned])];
-        const solUsd = mints.length > 0 ? await solUsdPrice(providers) : null;
-        const markets = await loadMarkets(mints);
-        const byMint = new Map(markets.map((row) => [row.mint, row]));
-        const refreshBefore = current.getTime() - config.refreshMinutes * 60_000;
-        const full: string[] = [];
+        const candidates = await loadCandidates(wanted, current);
+        const known = new Set(candidates.map((row) => row.mint));
+        await forgetWanted(wanted.filter((mint) => !known.has(mint)));
+        const solUsd = candidates.length > 0 ? await solUsdPrice(providers) : null;
+        const paused = await overDailyCeiling();
+        const passedMarket: Candidate[] = [];
 
-        for (const mint of mints) {
-          const row = byMint.get(mint);
-          if (!row) continue;
-          const gate = cheapGate(toMarket(row, solUsd, current));
-          if (gate.verdict !== "PASS") {
-            if (shouldWriteCheap(row?.latest_verdict ?? null, gate.verdict)) {
-              await writeCheap(mint, current, gate.reasons, gate.verdict);
-              if (deps.onVerdict) await deps.onVerdict(mint, gate.verdict, null, null);
-              evaluated += 1;
-            }
+        // The market rules are free, so every coin gets them each cycle. Only the paid checks queue.
+        for (const row of candidates) {
+          const gate = cheapGate(toMarket(row.market, solUsd, current));
+          if (gate.verdict === "PASS") {
+            passedMarket.push(row);
             continue;
           }
-          const latestTs = asDate(row?.latest_ts ?? null);
-          const due = !latestTs || latestTs.getTime() < refreshBefore || row?.latest_verdict !== "PASS" || wanted.includes(mint);
-          if (due) full.push(mint);
+          if (shouldWriteCheap(row.verdict, gate.verdict)) {
+            await writeCheap(row.mint, current, gate.reasons, gate.verdict);
+            if (deps.onVerdict) await deps.onVerdict(row.mint, gate.verdict, null, null);
+            evaluated += 1;
+          } else if (!isDue(row, current)) continue;
+          await finishCheck(row, current, nextAfterMarketRefusal(row, current));
         }
+        const full = orderQueue(passedMarket, current).filter((row) => !paused || isPriority(row));
 
-        const ordered = [...wanted.filter((mint) => full.includes(mint)), ...full.filter((mint) => !wanted.includes(mint))].slice(0, config.perCycle);
-        log.info({ book: mints.length, full: ordered.length, cheap: evaluated }, "risk cycle picked mints");
-        for (const mint of ordered) {
+        const ordered = full.slice(0, config.perCycle);
+        stats.waiting = full.length - ordered.length;
+        stats.paused = paused;
+        log.info({ followed: candidates.length, full: ordered.length, waiting: stats.waiting, cheap: evaluated, paused }, "risk cycle picked mints");
+        for (const row of ordered) {
+          const { mint } = row;
+          const startedAt = now();
           try {
             log.info({ mint }, "evaluating mint");
-            const evaluation = await persist(mint, current);
+            const evaluation = await persist(mint, startedAt);
+            await finishCheck(row, startedAt, nextCheckAt(row, evaluation.verdict, startedAt, config.refreshMinutes));
             if (deps.onVerdict) await deps.onVerdict(mint, evaluation.verdict, evaluation.score, evaluation.band);
             evaluated += 1;
           } catch (error) {
@@ -208,7 +217,7 @@ export function createRiskWorker(deps: {
             try {
               await withDbWrite(() => db.insert(schema.riskReports).values({
                 mint,
-                ts: current,
+                ts: startedAt,
                 verdict: "UNVERIFIED",
                 score: null,
                 hardFailReasons: [],
@@ -226,6 +235,7 @@ export function createRiskWorker(deps: {
                 rawSources: { error: message },
                 configVersion: CONFIG_VERSION,
               }));
+              await finishCheck(row, startedAt, nextCheckAt(row, "UNVERIFIED", startedAt, config.refreshMinutes));
               if (deps.onVerdict) await deps.onVerdict(mint, "UNVERIFIED", null, null);
               evaluated += 1;
             } catch (writeError) {
@@ -252,6 +262,10 @@ export function createRiskWorker(deps: {
   };
 }
 
+interface Candidate extends QueueRow {
+  market: MarketRow;
+}
+
 interface MarketRow {
   mint: string;
   latest_volume_24h: string | number | null;
@@ -261,8 +275,11 @@ interface MarketRow {
   first_seen_at: Date | string | null;
   volume_5m: string | number | null;
   volume_1h: string | number | null;
-  latest_verdict: string | null;
-  latest_ts: Date | string | null;
+  latest_verdict: StoredVerdict | null;
+  risk_checked_at: Date | string | null;
+  risk_next_check_at: Date | string | null;
+  wanted: boolean;
+  held: boolean;
 }
 
 function shouldWriteCheap(latest: string | null, next: "BLOCKED" | "UNVERIFIED"): boolean {

@@ -23,6 +23,8 @@ export function createRateLimiter(
       const window = Math.floor(now() / WINDOW_MS);
       const key = `ratelimit:${bucket}:${window}`;
       try {
+        // A refused call must not use up the budget of callers with a higher limit.
+        if (Number((await store.get(key)) ?? 0) >= limitPerMinute) return false;
         const count = await store.incr(key);
         if (count === 1) await store.pexpire(key, WINDOW_MS * 2);
         return count <= limitPerMinute;
@@ -55,8 +57,11 @@ export function createMemoryStore(now: () => number = Date.now): KeyValueStore {
       return "OK";
     },
     async incr(key) {
+      return this.incrby(key, 1);
+    },
+    async incrby(key, amount) {
       const entry = live(key);
-      const next = (entry ? Number(entry.value) : 0) + 1;
+      const next = (entry ? Number(entry.value) : 0) + amount;
       values.set(key, { value: String(next), expiresAt: entry?.expiresAt ?? Number.POSITIVE_INFINITY });
       return next;
     },

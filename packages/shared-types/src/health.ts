@@ -25,9 +25,20 @@ export const riskStatsSchema = z.object({
   lastCycleMs: z.number().nonnegative().nullable(),
   evaluatedLastCycle: z.number().int().nonnegative(),
   reportsTotal: z.number().int().nonnegative(),
+  /** Coins that are due but did not fit in the last cycle. */
+  waiting: z.number().int().nonnegative().default(0),
+  /** Background checks are off until 00:00 UTC because the daily credit ceiling is reached. */
+  paused: z.boolean().default(false),
   lastError: z.string().nullable(),
 });
 export type RiskStats = z.infer<typeof riskStatsSchema>;
+
+export const providerUsageSchema = z.object({
+  provider: z.string(),
+  calls: z.number().int().nonnegative(),
+  credits: z.number().nonnegative(),
+});
+export type ProviderUsage = z.infer<typeof providerUsageSchema>;
 
 export const jobStatsSchema = z.object({
   lastRunAt: z.string().datetime().nullable(),
@@ -67,6 +78,8 @@ export const workerHealthSchema = z.object({
   outcomes: jobStatsSchema.optional(),
   alerts: jobStatsSchema.optional(),
   social: jobStatsSchema.optional(),
+  /** Provider calls since 00:00 UTC, worker and web together. */
+  usage: z.array(providerUsageSchema).optional(),
 });
 export type WorkerHealth = z.infer<typeof workerHealthSchema>;
 

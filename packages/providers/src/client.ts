@@ -3,6 +3,7 @@ import { cacheKey, createCache, type ProviderCache } from "./cache";
 import { createCircuitBreaker, type CircuitBreaker } from "./circuit-breaker";
 import { fetchJson } from "./http";
 import { createRateLimiter, type RateLimiter } from "./rate-limit";
+import { createUsageCounter } from "./usage";
 import { fail, succeed, type ProviderDeps, type ProviderName, type ProviderResult } from "./types";
 
 export interface ProviderClientConfig {
@@ -29,6 +30,8 @@ export interface RequestOptions<T> {
   /** Overrides the provider client's default timeout for this request. */
   timeoutMs?: number;
   notFoundStatuses?: number[];
+  /** Provider credits this call costs, for the daily usage counter. Defaults to 1. */
+  credits?: number;
 }
 
 export interface ProviderClient {
@@ -47,6 +50,7 @@ export interface ProviderClient {
 export function createProviderClient(config: ProviderClientConfig, deps: ProviderDeps): ProviderClient {
   const cache = createCache(deps.store, deps.log);
   const limiter = createRateLimiter(deps.store, deps.log, deps.now);
+  const usage = createUsageCounter(deps.store, deps.log, deps.now);
   const circuit = createCircuitBreaker(deps.store, deps.log, { now: deps.now });
 
   return {
@@ -78,6 +82,7 @@ export function createProviderClient(config: ProviderClientConfig, deps: Provide
         if (v !== undefined) url.searchParams.set(k, String(v));
       }
 
+      await usage.record(config.name, opts.credits ?? 1);
       const started = Date.now();
       const result = await fetchJson({
         source: config.name,

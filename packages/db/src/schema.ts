@@ -58,6 +58,9 @@ export const tokens = pgTable(
     lastSnapshotAt: ts("last_snapshot_at"),
     peakLiquidityUsd: money("peak_liquidity_usd"),
     rugDetectedAt: ts("rug_detected_at"),
+    /** Last risk check, also when the verdict did not change and no report was written. */
+    riskCheckedAt: ts("risk_checked_at"),
+    riskNextCheckAt: ts("risk_next_check_at"),
   },
   (t) => [
     index("tokens_first_seen_idx").on(t.firstSeenAt),

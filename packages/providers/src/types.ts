@@ -54,6 +54,7 @@ export interface KeyValueStore {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, px: "PX", ttlMs: number): Promise<unknown>;
   incr(key: string): Promise<number>;
+  incrby(key: string, amount: number): Promise<number>;
   pexpire(key: string, ttlMs: number, nx?: "NX"): Promise<unknown>;
 }
 
@@ -84,4 +85,6 @@ export interface ProviderDeps {
   /** Injected for tests. Defaults to globalThis.fetch. */
   fetchImpl?: typeof fetch;
   now?: () => number;
+  /** True in the worker. Leaves part of tight per-minute budgets for user requests. */
+  background?: boolean;
 }

@@ -9,6 +9,18 @@ export const dynamic = "force-dynamic";
 
 const WANTED_KEY = "risk:wanted";
 
+/** Someone is looking at this coin, so an older check moves to the front of the queue. */
+const REQUEUE_AFTER_MS = 30 * 60_000;
+
+async function lastCheck(mint: string): Promise<Date | null> {
+  const [token] = await getDb()
+    .db.select({ at: schema.tokens.riskCheckedAt })
+    .from(schema.tokens)
+    .where(eq(schema.tokens.mint, mint))
+    .limit(1);
+  return token?.at ?? null;
+}
+
 export const GET = withErrorBoundary("GET /api/tokens/[mint]/risk", async (_request: Request, ctx: RouteContext<"/api/tokens/[mint]/risk">) => {
   const { mint } = await ctx.params;
   if (!looksLikeMint(mint)) return jsonError(400, "invalid mint");
@@ -20,12 +32,16 @@ export const GET = withErrorBoundary("GET /api/tokens/[mint]/risk", async (_requ
     .orderBy(desc(schema.riskReports.ts))
     .limit(1);
 
-  if (!row) {
+  const checkedAt = row ? (await lastCheck(mint)) ?? row.ts : null;
+  if (!checkedAt || Date.now() - checkedAt.getTime() > REQUEUE_AFTER_MS) {
     try {
       await getRedis().sadd(WANTED_KEY, mint);
     } catch {
       // Worker will still pick it up on the next due cycle.
     }
+  }
+
+  if (!row) {
     return jsonOk(
       riskReportSchema.parse({
         mint,

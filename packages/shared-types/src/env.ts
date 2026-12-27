@@ -90,6 +90,8 @@ export const workerEnvSchema = providerKeysSchema.merge(vapidEnvSchema).extend({
     .transform((v) => v === "true" || v === "1"),
   RISK_REFRESH_MINUTES: z.coerce.number().int().min(1).default(30),
   RISK_PER_CYCLE: z.coerce.number().int().min(1).max(50).default(8),
+  /** Background checks stop for the day here. The free plan has 1,000,000 credits a month. */
+  HELIUS_DAILY_CREDITS: z.coerce.number().int().min(1).default(32_000),
   LIVE_QUOTE_INTERVAL_MS: z.coerce.number().int().min(1000).default(1000),
   LIVE_MAX_WATCHED: z.coerce.number().int().min(1).max(300).default(90),
   REGIME_INTERVAL_MS: z.coerce.number().int().min(60_000).default(1_800_000),

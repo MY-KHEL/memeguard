@@ -197,7 +197,7 @@ export function createHelius(deps: ProviderDeps, client?: ProviderClient): Heliu
       deps,
     );
 
-  async function rpc<T>(method: string, params: unknown, schema: z.ZodType<T>, cache: { parts: Array<string | number>; ttlSeconds: number }, timeoutMs?: number) {
+  async function rpc<T>(method: string, params: unknown, schema: z.ZodType<T>, cache: { parts: Array<string | number>; ttlSeconds: number }, cost: { credits: number; timeoutMs?: number }) {
     const res = await http.request({
       path: "/",
       method: "POST",
@@ -205,7 +205,7 @@ export function createHelius(deps: ProviderDeps, client?: ProviderClient): Heliu
       body: { jsonrpc: "2.0", id: "meme-guard", method, params },
       schema: rpcEnvelope(schema),
       cache: { parts: [method, ...cache.parts], ttlSeconds: cache.ttlSeconds },
-      timeoutMs,
+      ...cost,
     });
     if (!res.ok) return res as ProviderResult<T>;
     if (res.data.error || res.data.result === undefined) {
@@ -223,7 +223,7 @@ export function createHelius(deps: ProviderDeps, client?: ProviderClient): Heliu
       [address, { transactionDetails: "full", encoding: "jsonParsed", maxSupportedTransactionVersion: 1, ...options }],
       historySchema,
       cache,
-      HISTORY_TIMEOUT_MS,
+      { credits: 10, timeoutMs: HISTORY_TIMEOUT_MS },
     );
   }
 
@@ -232,7 +232,7 @@ export function createHelius(deps: ProviderDeps, client?: ProviderClient): Heliu
 
     async getAsset(mint) {
       if (!configured) return notConfigured();
-      const res = await rpc("getAsset", { id: mint }, assetResultSchema, { parts: [mint], ttlSeconds: 300 });
+      const res = await rpc("getAsset", { id: mint }, assetResultSchema, { parts: [mint], ttlSeconds: 300 }, { credits: 10 });
       if (!res.ok) return res;
       const a = res.data;
       const supply = a.token_info?.supply ?? null;
@@ -258,7 +258,7 @@ export function createHelius(deps: ProviderDeps, client?: ProviderClient): Heliu
 
     async getTokenLargestAccounts(mint) {
       if (!configured) return notConfigured();
-      const res = await rpc("getTokenLargestAccounts", [mint], largestAccountsSchema, { parts: [mint], ttlSeconds: 60 });
+      const res = await rpc("getTokenLargestAccounts", [mint], largestAccountsSchema, { parts: [mint], ttlSeconds: 60 }, { credits: 1 });
       if (!res.ok) return res;
       return succeed(
         "helius",

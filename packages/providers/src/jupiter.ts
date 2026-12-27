@@ -109,13 +109,14 @@ function impactPct(data: z.infer<typeof orderSchema>): number | null {
 
 export function createJupiter(deps: ProviderDeps, client?: ProviderClient): JupiterProvider {
   const apiKey = deps.env.JUPITER_API_KEY;
+  const perMinute = apiKey ? 60 : 30;
   const http =
     client ??
     createProviderClient(
       {
         name: "jupiter",
         baseUrl: deps.env.JUPITER_BASE_URL ?? JUPITER_BASE_URL,
-        rateLimitPerMinute: apiKey ? 60 : 30,
+        rateLimitPerMinute: deps.background ? Math.floor((perMinute * 2) / 3) : perMinute,
         timeoutMs: 8000,
         defaultHeaders: apiKey ? { "x-api-key": apiKey } : undefined,
       },

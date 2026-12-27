@@ -4,9 +4,9 @@ One row per acceptance test in [SPEC.md](SPEC.md). Fill in the date and the proo
 
 | Phase | Test | Date | Proof |
 |---|---|---|---|
-| 0 | `docker compose up` starts everything | | |
+| 0 | `docker compose up` starts everything | 2026-12-27 | CI run 52179287652 on commit 954c3fa, 2026-12-27: Compose job on an empty database |
 | 0 | Web app loads and shows worker health | | |
-| 0 | Migrations run cleanly on an empty database | | |
+| 0 | Migrations run cleanly on an empty database | 2026-12-27 | CI run 52179287652 on commit 954c3fa, 2026-12-27: Compose job applies all migrations |
 | 1 | Fresh coins show within 30 seconds of discovery | | |
 | 1 | Search by contract address works | | |
 | 1 | No provider error crashes a page | | |

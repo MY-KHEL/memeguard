@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { JOB_GRACE_SECONDS, isJobStale, type AppHealth, type DependencyCheck, type JobStats } from "@meme-guard/shared-types";
+import { JOB_GRACE_SECONDS, isJobStale, type AppHealth, type DependencyCheck, type JobStats, type ProviderUsage, type RiskStats } from "@meme-guard/shared-types";
 import { api, ApiError } from "@/lib/api-client";
+import { sourceLabel } from "@/lib/risk-labels";
 
 const POLL_MS = 10_000;
 
@@ -67,6 +68,16 @@ function CheckRow({ label, check }: { label: string; check: DependencyCheck }) {
       </span>
     </li>
   );
+}
+
+function riskDetail(risk: RiskStats): string {
+  const waiting = risk.waiting > 0 ? ` · ${risk.waiting} waiting` : "";
+  return `${risk.reportsTotal} reports${waiting}${risk.paused ? " · paused at the daily limit" : ""}`;
+}
+
+function usageText({ calls, credits }: ProviderUsage): string {
+  const n = (value: number) => value.toLocaleString("en-US");
+  return credits === calls ? `${n(calls)} calls` : `${n(calls)} calls · ${n(credits)} credits`;
 }
 
 export function WorkerHealth() {
@@ -138,11 +149,24 @@ export function WorkerHealth() {
             label="Risk"
             job={health.worker.report.risk}
             uptimeSeconds={health.worker.report.uptimeSeconds}
-            extra={health.worker.report.risk ? `${health.worker.report.risk.reportsTotal} reports` : undefined}
+            extra={health.worker.report.risk ? riskDetail(health.worker.report.risk) : undefined}
           />
           <JobRow label="Regime" job={health.worker.report.regime} uptimeSeconds={health.worker.report.uptimeSeconds} />
           <JobRow label="Outcomes" job={health.worker.report.outcomes} uptimeSeconds={health.worker.report.uptimeSeconds} />
           <JobRow label="Alerts" job={health.worker.report.alerts} uptimeSeconds={health.worker.report.uptimeSeconds} />
+          {health.worker.report.usage?.length ? (
+            <li className="mt-1 border-t border-border pt-3 text-sm text-muted-foreground">
+              <p>Provider use today (UTC)</p>
+              <ul className="mt-2 flex flex-col gap-1">
+                {health.worker.report.usage.map((row) => (
+                  <li key={row.provider} className="flex items-center justify-between gap-4">
+                    <span>{sourceLabel(row.provider)}</span>
+                    <span className="font-mono text-xs">{usageText(row)}</span>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ) : null}
         </ul>
       ) : (
         <p className="mt-3 font-mono text-xs text-muted-foreground">{health.worker.error}</p>

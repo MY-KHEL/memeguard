@@ -89,6 +89,9 @@ describe("createRateLimiter", () => {
       incr: async () => {
         throw new Error("redis down");
       },
+      incrby: async () => {
+        throw new Error("down");
+      },
       pexpire: async () => 1,
     };
     const limiter = createRateLimiter(broken, silentLog);

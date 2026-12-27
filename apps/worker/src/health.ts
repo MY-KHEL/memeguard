@@ -6,6 +6,7 @@ import {
   workerHealthSchema,
   type DependencyCheck,
   type JobStats,
+  type ProviderUsage,
   type RiskStats,
   type ScannerStats,
   type WorkerHealth,
@@ -25,6 +26,7 @@ interface HealthDeps {
   outcomeStats?: () => JobStats;
   alertStats?: () => JobStats;
   socialStats?: () => JobStats;
+  usage?: () => Promise<ProviderUsage[] | null>;
 }
 
 async function timed(check: () => Promise<unknown>): Promise<DependencyCheck> {
@@ -81,6 +83,7 @@ export async function buildHealthReport(deps: HealthDeps): Promise<WorkerHealth>
     outcomes,
     alerts,
     social,
+    usage: (await deps.usage?.()) ?? undefined,
   };
   return workerHealthSchema.parse(report);
 }

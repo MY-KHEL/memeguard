@@ -6,6 +6,7 @@
 import { createBirdeye, type BirdeyeProvider } from "./birdeye";
 import { createDexScreener, type DexScreenerProvider } from "./dexscreener";
 import { createGeckoTerminal, type GeckoTerminalProvider } from "./geckoterminal";
+import { createUsageCounter, type UsageCounter } from "./usage";
 import { createHelius, type HeliusProvider } from "./helius";
 import { createCoinGecko, type CoinGeckoProvider } from "./coingecko";
 import { createJupiter, type JupiterProvider } from "./jupiter";
@@ -27,6 +28,7 @@ export * from "./token-rows";
 export * from "./geckoterminal";
 export * from "./birdeye";
 export * from "./helius";
+export * from "./usage";
 export * from "./rugcheck";
 export * from "./jupiter";
 export * from "./coingecko";
@@ -45,6 +47,7 @@ export interface Providers {
   mindshare: MindshareProvider;
   xMentions: XMentionsProvider;
   marketData: MarketDataFacade;
+  usage: UsageCounter;
   /** Which optional providers have credentials. Missing means UNVERIFIED downstream, never a pass. */
   configured: { birdeye: boolean; helius: boolean; jupiter: boolean };
 }
@@ -71,6 +74,7 @@ export function createProviders(deps: ProviderDeps): Providers {
     mindshare,
     xMentions,
     marketData,
+    usage: createUsageCounter(deps.store, deps.log, deps.now),
     configured: { birdeye: birdeye.isConfigured(), helius: helius.isConfigured(), jupiter: jupiter.isConfigured() },
   };
 }

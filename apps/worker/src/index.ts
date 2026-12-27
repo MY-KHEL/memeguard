@@ -64,6 +64,7 @@ const providers = createProviders({
   store: redis,
   log: log.child({ module: "providers" }),
   env,
+  background: true,
 });
 
 // Phase 1: scanner loop. Phase 2 adds risk reports; Phase 4 adds the outcome
@@ -78,6 +79,7 @@ const risk = createRiskWorker({
   config: {
     refreshMinutes: env.RISK_REFRESH_MINUTES,
     perCycle: env.RISK_PER_CYCLE,
+    heliusDailyCredits: env.HELIUS_DAILY_CREDITS,
   },
   onVerdict: (mint, verdict, score, band) =>
     liveBus.publish({
@@ -100,7 +102,6 @@ const scanner = createScanner({
     snapshotRetentionDays: env.SNAPSHOT_RETENTION_DAYS,
     useGeckoNewPools: env.SCANNER_USE_GECKO_NEW_POOLS,
   },
-  onAfterCycle: (mints) => risk.runCycle(mints),
   onMarketRows: async (rows) => {
     const ts = new Date().toISOString();
     const chunk = 25;
@@ -183,11 +184,12 @@ const server = startHealthServer(env.WORKER_PORT, {
   outcomeStats: () => outcomes.stats(),
   alertStats: () => alerts.stats(),
   socialStats: () => social.stats(),
+  usage: () => providers.usage.today(),
 });
 
 // Start scanning once Redis has settled (connected or failed) so the first
 // cycle's cache and rate-limit calls are not racing the connection handshake.
-const RISK_INTERVAL_MS = 60_000;
+const RISK_INTERVAL_MS = 20_000;
 let riskTimer: NodeJS.Timeout | null = null;
 
 void redisReady.then(() => {
