@@ -35,3 +35,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# full plan with unfixed security details; docs/ROADMAP.md is the public version
+*.local.md

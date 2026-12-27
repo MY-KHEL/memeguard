@@ -2,17 +2,17 @@
 
 A risk-reduced, non-custodial Solana meme coin app. It blocks avoidable losses (rugs, honeypots, bundled supply) and enforces discipline. It does not promise profit, and no check removes all risk. Meme coins can go to zero.
 
-The full build spec lives in [docs/SPEC.md](docs/SPEC.md). Work follows it one phase at a time.
+The full build spec lives in [docs/SPEC.md](docs/SPEC.md). Where the project stands and what comes next: [docs/ROADMAP.md](docs/ROADMAP.md). What has been proven: [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md).
 
 ## Layout
 
 ```
 apps/web              Next.js: UI plus API route handlers
-apps/worker           Node/TypeScript: scanner, risk reports, outcome tracker, regime, notifications
-packages/core         risk engine config (filters and scoring arrive in Phase 2)
+apps/worker           Node/TypeScript: scanner, risk reports, live quotes, regime, outcomes, alerts, social
+packages/core         risk engine: hard filters, scoring, social scores, config
 packages/providers    one module per external API
 packages/db           Drizzle schema, migrations, client
-packages/trading      paper, live, limits
+packages/trading      paper fills, limits, exit plans, live order rules
 packages/shared-types zod schemas and types shared by web and worker
 ```
 
@@ -55,4 +55,21 @@ Data sources and what happens when one is missing:
 | Candles | Birdeye if `BIRDEYE_API_KEY` is set, else GeckoTerminal (no key) | Chart shows "unavailable" with the reason |
 | Holders, supply, mint and freeze authority | Birdeye for holders if configured, else Helius (`HELIUS_API_KEY`) | Panels show "not configured"; fields stay unknown, never zero |
 
-Every coin shows `UNVERIFIED` until Phase 2 adds risk reports. Unverified and blocked coins are never tradable.
+## Risk, trading and alerts
+
+- **Verdicts:** the worker runs hard filters, then scores the coins that pass. Every coin is `PASS`, `BLOCKED` or `UNVERIFIED`, with the reasons and numbers shown. Unverified and blocked coins cannot be bought. Thresholds live in [packages/core/risk-config.json](packages/core/risk-config.json).
+- **Paper trading:** sizing caps, a daily-loss lock, a cooldown after losses, and a written reason for every buy. Settings live in [packages/trading/trading-config.json](packages/trading/trading-config.json).
+- **Market mood, alerts, calibration:** the regime job runs every 30 minutes. Alerts cover stops, ladders, verdict changes and new PASS coins.
+- **Live trading:** off by default (`LIVE_TRADING=false`) and never used with real money yet. Swaps are signed in the user's own wallet; the server never sees a key.
+- **Social panel:** shadow mode. Without provider keys it shows sample data and does not affect verdicts.
+
+## Checks
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+GitHub runs the same four on every push, checks that the migration history matches the schema, and starts Docker Compose on an empty database.

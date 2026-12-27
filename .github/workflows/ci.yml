@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [lint, typecheck, test, build]
+    name: ${{ matrix.task }}
+    env:
+      # Build-time placeholders. No real service is contacted.
+      SESSION_SECRET: ci-placeholder-not-a-real-secret-000000
+      WORKER_URL: http://127.0.0.1:4000
+      DATABASE_URL: postgres://memeguard:memeguard@127.0.0.1:5432/memeguard
+      REDIS_URL: redis://127.0.0.1:6379
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run ${{ matrix.task }}
+
+  migrations:
+    name: migration history
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Schema and migrations agree
+        run: |
+          pnpm --filter @meme-guard/db generate
+          test -z "$(git status --porcelain packages/db/migrations)" || { git status --porcelain packages/db/migrations; exit 1; }
+
+  compose:
+    name: compose on an empty database
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build
+      - name: Database, Redis, worker and web answer
+        run: |
+          for i in $(seq 1 30); do
+            body=$(curl -s -m 5 http://127.0.0.1:4000/health || true)
+            ready=$(echo "$body" | jq -r '.checks.postgres.status == "ok" and .checks.redis.status == "ok"' 2>/dev/null || echo false)
+            web=$(curl -s -m 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/ || true)
+            echo "try $i: worker database and redis ready=$ready, web=$web"
+            if [ "$ready" = "true" ] && [ "$web" = "200" ]; then exit 0; fi
+            sleep 5
+          done
+          exit 1
+      - name: Every migration was applied
+        run: |
+          applied=$(docker compose exec -T postgres psql -U memeguard -d memeguard -Atc 'select count(*) from drizzle.__drizzle_migrations')
+          expected=$(ls packages/db/migrations/*.sql | wc -l)
+          echo "applied $applied of $expected"
+          test "$applied" -eq "$expected"
+      - if: failure()
+        run: docker compose logs --tail 80
