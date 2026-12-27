@@ -7,6 +7,7 @@ import {
   fillSell,
   applyAddOnBuy,
   resolveLimits,
+  priceImpactRefusal,
   tradingConfig,
   type LimitCheck,
   type LimitOverrides,
@@ -191,7 +192,7 @@ export async function paperBuy(user: typeof schema.users.$inferSelect, settings:
   const quote = await quoteBuy(input.mint, input.sizeSol);
   if (!quote.ok) return { ok: false as const, status: 503, error: "quote unavailable" };
   if (!quote.data.quoted || !quote.data.outAmountLamports) return { ok: false as const, status: 403, error: "no route" };
-  if (quote.data.priceImpactPct !== null && quote.data.priceImpactPct > tradingConfig.quote.max_price_impact_pct) {
+  if (priceImpactRefusal(quote.data.priceImpactPct, tradingConfig.quote.max_price_impact_pct)) {
     return { ok: false as const, status: 403, error: "price impact", violations: [{ rule: "price_impact", value: quote.data.priceImpactPct, threshold: tradingConfig.quote.max_price_impact_pct, result: "fail" as const }] };
   }
 

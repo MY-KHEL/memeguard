@@ -52,4 +52,18 @@ describe("prepareLiveOrder", () => {
     expect(blocked).toMatchObject({ ok: false, error: "price impact too high" });
     if (!blocked.ok) expect("transaction" in blocked).toBe(false);
   });
+
+  it("refuses a buy when the price impact is unknown", async () => {
+    const build = vi.fn(async () => succeed("jupiter", order({ priceImpactPct: null }), false));
+    const res = await prepareLiveOrder({ enabled: true, tradable: true, wallet, build });
+    expect(res).toMatchObject({ ok: false, error: "price impact unknown" });
+  });
+
+  it("never blocks a sell because of price impact", async () => {
+    for (const priceImpactPct of [50, null]) {
+      const build = vi.fn(async () => succeed("jupiter", order({ priceImpactPct }), false));
+      const res = await prepareLiveOrder({ enabled: true, tradable: true, wallet, build, side: "sell" });
+      expect(res.ok && res.order.priceImpactPct).toBe(priceImpactPct);
+    }
+  });
 });

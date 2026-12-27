@@ -1,5 +1,5 @@
 import type { JupiterSwapOrder, ProviderResult } from "@meme-guard/providers";
-import { tradingConfig } from "@meme-guard/trading";
+import { priceImpactRefusal, tradingConfig } from "@meme-guard/trading";
 
 export interface LiveOrder {
   transaction: string;
@@ -24,6 +24,8 @@ export async function prepareLiveOrder(opts: {
   enabled: boolean;
   tradable: boolean;
   wallet: string;
+  /** Sells are never refused for price impact; the user sees the number instead. */
+  side?: "buy" | "sell";
   maxPriceImpactPct?: number;
   build: (taker: string) => Promise<ProviderResult<JupiterSwapOrder>>;
 }): Promise<LiveOrderResult> {
@@ -33,8 +35,10 @@ export async function prepareLiveOrder(opts: {
   if (!res.ok) return { ok: false, status: 422, error: res.error ?? "jupiter unavailable" };
   const order = res.data;
   if (!order.quoted || !order.transaction || !order.requestId) return { ok: false, status: 422, error: "no swap transaction" };
-  const cap = opts.maxPriceImpactPct ?? tradingConfig.quote.max_price_impact_pct;
-  if (order.priceImpactPct !== null && order.priceImpactPct > cap) return { ok: false, status: 422, error: "price impact too high" };
+  if (opts.side !== "sell") {
+    const refusal = priceImpactRefusal(order.priceImpactPct, opts.maxPriceImpactPct ?? tradingConfig.quote.max_price_impact_pct);
+    if (refusal) return { ok: false, status: 422, error: refusal };
+  }
   return {
     ok: true,
     order: {

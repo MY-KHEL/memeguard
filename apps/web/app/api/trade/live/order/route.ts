@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SOL_MINT } from "@meme-guard/providers";
 import { looksLikeMint } from "@meme-guard/shared-types";
-import { tradingConfig } from "@meme-guard/trading";
+import { priceImpactRefusal, tradingConfig } from "@meme-guard/trading";
 import { jsonError, jsonOk, withErrorBoundary } from "@/lib/api-response";
 import { requireUser } from "@/lib/auth/user";
 import { getProviders } from "@/lib/providers";
@@ -40,10 +40,8 @@ export const POST = withErrorBoundary("POST /api/trade/live/order", async (reque
     amountRaw: String(10 ** Math.min(decimals, 9)),
   });
   if (!sellSim.ok || !sellSim.data.quoted) return jsonError(403, "sell simulation failed");
-  const impactCap = tradingConfig.quote.max_price_impact_pct;
-  if (sellSim.data.priceImpactPct !== null && sellSim.data.priceImpactPct > impactCap) {
-    return jsonError(422, "sell simulation impact too high");
-  }
+  const impactRefusal = priceImpactRefusal(sellSim.data.priceImpactPct, tradingConfig.quote.max_price_impact_pct);
+  if (impactRefusal) return jsonError(422, `sell simulation: ${impactRefusal}`);
 
   const amountRaw = String(Math.round(parsed.data.sizeSol * LAMPORTS));
   const priorityFee = tradingConfig.live.priority_fee_lamports;

@@ -52,6 +52,7 @@ export const POST = withErrorBoundary("POST /api/trade/live/sell/order", async (
   const result = await prepareLiveOrder({
     enabled: true,
     tradable: true,
+    side: "sell",
     wallet: auth.user.walletAddress,
     build: (taker) =>
       getProviders().jupiter.buildSwapOrder({

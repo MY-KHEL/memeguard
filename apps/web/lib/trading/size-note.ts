@@ -121,7 +121,7 @@ export function limitRefusal(detail: unknown, fallback: string): string {
     case "fomo_confirm_required":
       return "This coin is up sharply in the last hour. Confirm the buy to continue.";
     case "price_impact":
-      return `Price impact is above ${threshold}%.`;
+      return fail.value === null ? "Price impact is unknown, so this buy is not allowed." : `Price impact is above ${threshold}%.`;
     default:
       return fallback === "limit" ? "This buy is outside a discipline cap." : fallback;
   }

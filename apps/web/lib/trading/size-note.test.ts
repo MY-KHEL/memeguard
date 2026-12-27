@@ -94,3 +94,11 @@ describe("limitRefusal", () => {
     expect(limitRefusal(undefined, "no route")).toBe("no route");
   });
 });
+
+describe("limitRefusal", () => {
+  it("explains a refused price impact, known or unknown", () => {
+    const rule = { rule: "price_impact", threshold: 10, result: "fail" };
+    expect(limitRefusal([{ ...rule, value: 12 }], "limit")).toBe("Price impact is above 10%.");
+    expect(limitRefusal([{ ...rule, value: null }], "limit")).toBe("Price impact is unknown, so this buy is not allowed.");
+  });
+});

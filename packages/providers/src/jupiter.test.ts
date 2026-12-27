@@ -6,7 +6,8 @@ describe("jupiter", () => {
   it("quotes a sell without a taker and maps price impact", async () => {
     const body = {
       outAmount: "12345",
-      priceImpact: 2.5,
+      // V2 reports a loss as a negative percentage.
+      priceImpact: -2.5,
       routePlan: [{ swapInfo: { label: "Raydium" } }],
     };
     const { deps, calls } = testDeps([jsonResponse(body)], { JUPITER_API_KEY: "k" });
@@ -18,6 +19,29 @@ describe("jupiter", () => {
     expect(calls[0]?.init?.headers).toMatchObject({ "x-api-key": "k" });
   });
 
+  it.each([
+    [{ priceImpact: -0.8193 }, 0.8193],
+    [{ priceImpact: -42 }, 42],
+    [{ priceImpact: 0.4 }, 0],
+    [{ priceImpact: 0 }, 0],
+    // Deprecated field: a 0-1 ratio. Either sign counts as a loss.
+    [{ priceImpactPct: "-0.12" }, 12],
+    [{ priceImpactPct: 0.02 }, 2],
+    [{ priceImpactPct: "abc" }, null],
+    [{ priceImpactPct: "" }, null],
+    [{}, null],
+  ])("reports price impact as percent lost: %j", async (fields, expected) => {
+    const { deps } = testDeps([jsonResponse({ outAmount: "1", ...fields })]);
+    const res = await createJupiter(deps).simulateSell({ mint: "MINT", amountRaw: "1" });
+    expect(res.ok && res.data.priceImpactPct).toBe(expected);
+  });
+
+  it("sends the priority fee under the name Jupiter documents", async () => {
+    const { deps, calls } = testDeps([jsonResponse({ outAmount: "1", transaction: "AQID", requestId: "r" })]);
+    await createJupiter(deps).buildSwapOrder({ inputMint: "A", outputMint: "B", amountRaw: "1", taker: "W", priorityFeeLamports: 5000 });
+    expect(calls[0]?.url).toContain("priorityFeeLamports=5000");
+  });
+
   it("treats a missing outAmount as an unquoted sell, not an outage", async () => {
     const { deps } = testDeps([jsonResponse({ errorCode: "NO_ROUTES_FOUND", errorMessage: "no route" })]);
     const res = await createJupiter(deps).simulateSell({ mint: "MINT", amountRaw: "1" });
@@ -25,7 +49,7 @@ describe("jupiter", () => {
   });
 
   it("quotes a buy from SOL to mint without a taker", async () => {
-    const body = { outAmount: "900", priceImpact: 1.1, inAmount: "1000000000" };
+    const body = { outAmount: "900", priceImpact: -1.1, inAmount: "1000000000" };
     const { deps, calls } = testDeps([jsonResponse(body)], { JUPITER_API_KEY: "k" });
     const res = await createJupiter(deps).quoteSwap({
       inputMint: "So11111111111111111111111111111111111111112",
@@ -39,7 +63,7 @@ describe("jupiter", () => {
   });
 
   it("builds an unsigned swap for the taker and does not cache it", async () => {
-    const body = { outAmount: "900", inAmount: "1000000000", priceImpact: 1.2, transaction: "AQID", requestId: "req-1" };
+    const body = { outAmount: "900", inAmount: "1000000000", priceImpact: -1.2, transaction: "AQID", requestId: "req-1" };
     const { deps, calls } = testDeps([jsonResponse(body)], { JUPITER_API_KEY: "k" });
     const taker = "Wallet1111111111111111111111111111111111";
     const res = await createJupiter(deps).buildSwapOrder({

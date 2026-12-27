@@ -32,6 +32,7 @@ const orderSchema = z
 
 export interface JupiterSellQuote {
   quoted: boolean;
+  /** Percent lost to price impact. 0 or higher, null when unknown. */
   priceImpactPct: number | null;
   outAmountLamports: string | null;
   inAmountLamports: string | null;
@@ -71,7 +72,7 @@ export interface JupiterProvider {
     amountRaw: string;
     taker: string;
     slippageBps?: number;
-    /** Optional; when > 0 passed as prioritizationFeeLamports on /order. */
+    /** Optional; when > 0 passed as priorityFeeLamports on /order. */
     priorityFeeLamports?: number;
   }): Promise<ProviderResult<JupiterSwapOrder>>;
   /**
@@ -93,13 +94,17 @@ const executeSchema = z
   })
   .passthrough();
 
+/**
+ * Percent lost to price impact: 0 or higher, null when Jupiter did not say.
+ * V2 `priceImpact` is a percentage where a loss is negative (-0.1 means 0.1% lost).
+ * The deprecated `priceImpactPct` is a 0-1 ratio; its sign varied, so either counts as a loss.
+ */
 function impactPct(data: z.infer<typeof orderSchema>): number | null {
-  if (typeof data.priceImpact === "number" && Number.isFinite(data.priceImpact)) return data.priceImpact;
-  if (data.priceImpactPct === null || data.priceImpactPct === undefined) return null;
-  const n = typeof data.priceImpactPct === "string" ? Number(data.priceImpactPct) : data.priceImpactPct;
-  if (!Number.isFinite(n)) return null;
-  // V1 used a 0–1 ratio named priceImpactPct; V2 prefers `priceImpact` already in percent.
-  return n > 0 && n <= 1 ? n * 100 : n;
+  if (typeof data.priceImpact === "number" && Number.isFinite(data.priceImpact)) return Math.max(0, 0 - data.priceImpact);
+  const raw = data.priceImpactPct;
+  if (raw === null || raw === undefined || raw === "") return null;
+  const ratio = Number(raw);
+  return Number.isFinite(ratio) ? Math.abs(ratio) * 100 : null;
 }
 
 export function createJupiter(deps: ProviderDeps, client?: ProviderClient): JupiterProvider {
@@ -177,7 +182,7 @@ export function createJupiter(deps: ProviderDeps, client?: ProviderClient): Jupi
           taker,
           slippageBps,
           ...(priorityFeeLamports && priorityFeeLamports > 0
-            ? { prioritizationFeeLamports: priorityFeeLamports }
+            ? { priorityFeeLamports }
             : {}),
         },
         schema: orderSchema,

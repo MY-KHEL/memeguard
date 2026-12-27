@@ -1,5 +1,5 @@
 import { paperPreviewSchema, quotePreviewSchema } from "@meme-guard/shared-types";
-import { tradingConfig } from "@meme-guard/trading";
+import { priceImpactRefusal, tradingConfig } from "@meme-guard/trading";
 import { jsonError, jsonOk, withErrorBoundary } from "@/lib/api-response";
 import { requireUser } from "@/lib/auth/user";
 import { asNumber, buildLimitCheck, latestRisk, quoteBuy, quoteSell, reportTradable, tokenMarket, loadDecimals } from "@/lib/trading/execute";
@@ -37,12 +37,14 @@ export const POST = withErrorBoundary("POST /api/trade/preview", async (request:
         })
       : null;
     const quote = await quoteBuy(mint, sizeSol);
+    const maxImpact = tradingConfig.quote.max_price_impact_pct;
+    const impactRefusal = quote.ok && quote.data.quoted ? priceImpactRefusal(quote.data.priceImpactPct, maxImpact) : null;
     const out = quote.ok && quote.data.quoted && quote.data.outAmountLamports ? Number(quote.data.outAmountLamports) : null;
     const decimals = out !== null ? await loadDecimals(mint) : null;
     const tokens = out !== null && decimals !== null ? out / 10 ** decimals : null;
     return jsonOk(
       quotePreviewSchema.parse({
-        ok: Boolean(report.ok && quote.ok && quote.data.quoted && limits?.ok),
+        ok: Boolean(report.ok && quote.ok && quote.data.quoted && !impactRefusal && limits?.ok),
         mint,
         side,
         sizeSol,
@@ -51,7 +53,11 @@ export const POST = withErrorBoundary("POST /api/trade/preview", async (request:
         fillPriceSol: tokens && tokens > 0 ? sizeSol / tokens : null,
         priceImpactPct: quote.ok ? quote.data.priceImpactPct : null,
         fomo: Boolean(token && (asNumber(token.latestPriceChange1h) ?? 0) >= tradingConfig.discipline.fomo_1h_change_pct),
-        violations: [...(report.ok ? [] : [{ rule: report.rule, value: null, threshold: "PASS", result: "fail" as const }]), ...(limits?.violations.filter((v) => v.rule !== "thesis_required" && v.rule !== "sell_reason_required") ?? [])],
+        violations: [
+          ...(report.ok ? [] : [{ rule: report.rule, value: null, threshold: "PASS", result: "fail" as const }]),
+          ...(impactRefusal ? [{ rule: "price_impact", value: quote.ok ? quote.data.priceImpactPct : null, threshold: maxImpact, result: "fail" as const, detail: impactRefusal }] : []),
+          ...(limits?.violations.filter((v) => v.rule !== "thesis_required" && v.rule !== "sell_reason_required") ?? []),
+        ],
         applied: limits?.applied ?? null,
       }),
     );
