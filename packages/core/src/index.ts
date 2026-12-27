@@ -12,3 +12,7 @@ export * from "./chart";
 export * from "./scoring";
 export * from "./evaluate";
 export * from "./regime";
+export * from "./social-config";
+export * from "./social";
+export * from "./coordination";
+export * from "./social-hooks";

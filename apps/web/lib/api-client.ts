@@ -5,6 +5,8 @@ import {
   holdersResponseSchema,
   tokenDetailSchema,
   riskReportSchema,
+  socialIntelligenceSchema,
+  socialRefreshResponseSchema,
   tokenListResponseSchema,
   tradeCandidatesResponseSchema,
   meResponseSchema,
@@ -16,6 +18,8 @@ import {
   type CandlesResponse,
   type HoldersResponse,
   type RiskReportDto,
+  type SocialIntelligenceDto,
+  type SocialRefreshResponse,
   type TokenDetail,
   type TokenListQuery,
   type TokenListResponse,
@@ -97,6 +101,10 @@ export const api = {
     request(`/api/tokens/${encodeURIComponent(mint)}/holders`, holdersResponseSchema, init),
   risk: (mint: string, init?: RequestInit): Promise<RiskReportDto> =>
     request(`/api/tokens/${encodeURIComponent(mint)}/risk`, riskReportSchema, init),
+  social: (mint: string, init?: RequestInit): Promise<SocialIntelligenceDto> =>
+    request(`/api/tokens/${encodeURIComponent(mint)}/social`, socialIntelligenceSchema, init),
+  socialRefresh: (mint: string): Promise<SocialRefreshResponse> =>
+    request(`/api/tokens/${encodeURIComponent(mint)}/social/refresh`, socialRefreshResponseSchema, { method: "POST" }),
   tradeCandidates: (init?: RequestInit): Promise<{ items: TradeCandidate[]; generatedAt: string }> =>
     request("/api/trade/candidates", tradeCandidatesResponseSchema, init),
   me: (): Promise<SessionUser> => request("/api/me", meResponseSchema),
@@ -162,6 +170,76 @@ export const api = {
       "/api/trade/live/execute",
       z.object({ positionId: z.string(), signature: z.string() }),
       { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
+    ),
+  liveSellOrder: (body: {
+    positionId: string;
+    tokenAmount?: number;
+    close?: boolean;
+  }): Promise<{
+    positionId: string;
+    mint: string;
+    tokenAmount: number;
+    requestId: string;
+    transaction: string;
+    priceImpactPct: number | null;
+    slippageBps: number;
+  }> =>
+    request(
+      "/api/trade/live/sell/order",
+      z.object({
+        positionId: z.string(),
+        mint: z.string(),
+        tokenAmount: z.number(),
+        requestId: z.string(),
+        transaction: z.string(),
+        priceImpactPct: z.number().nullable(),
+        slippageBps: z.number(),
+      }),
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
+    ),
+  liveSellExecute: (body: {
+    positionId: string;
+    requestId: string;
+    signedTransaction: string;
+    tokenAmount?: number;
+    close?: boolean;
+  }): Promise<{ positionId: string; signature: string; closed: boolean }> =>
+    request(
+      "/api/trade/live/sell/execute",
+      z.object({ positionId: z.string(), signature: z.string(), closed: z.boolean() }),
+      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) },
+    ),
+  liveExitAll: (): Promise<{
+    orders: Array<{
+      positionId: string;
+      mint: string;
+      tokenAmount: number;
+      transaction: string;
+      requestId: string;
+      priceImpactPct: number | null;
+      slippageBps: number;
+    }>;
+    skipped: Array<{ positionId: string; mint: string; error: string }>;
+    slippageBps: number;
+  }> =>
+    request(
+      "/api/trade/live/exit-all",
+      z.object({
+        orders: z.array(
+          z.object({
+            positionId: z.string(),
+            mint: z.string(),
+            tokenAmount: z.number(),
+            transaction: z.string(),
+            requestId: z.string(),
+            priceImpactPct: z.number().nullable(),
+            slippageBps: z.number(),
+          }),
+        ),
+        skipped: z.array(z.object({ positionId: z.string(), mint: z.string(), error: z.string() })),
+        slippageBps: z.number(),
+      }),
+      { method: "POST" },
     ),
   paperBuy: (body: PaperBuyInput): Promise<{ positionId: string }> =>
     request("/api/trade/paper/buy", z.object({ positionId: z.string() }), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),

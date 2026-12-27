@@ -6,6 +6,7 @@ import { ExternalLinks } from "@/components/external-links";
 import { CandlesPanel } from "@/components/token/candles-panel";
 import { HoldersPanel } from "@/components/token/holders-panel";
 import { RiskCard } from "@/components/risk/risk-card";
+import { SocialIntelligencePanel } from "@/components/social/social-intelligence-panel";
 import { ProviderNotice } from "@/components/token/provider-notice";
 import { LiveMarket, LivePrice } from "@/components/token/live-stats";
 import { LiveVerdictBadge, LiveTradeGate } from "@/components/token/live-verdict";
@@ -103,6 +104,8 @@ export default async function TokenDetailPage({ params }: PageProps<"/explore/[m
           detail="Helius is not configured or did not answer, so supply and authority fields are unknown. Unknown is treated as unverified, not as safe."
         />
       ) : null}
+
+      <SocialIntelligencePanel mint={mint} />
 
       <section className="grid gap-6 lg:grid-cols-[minmax(0,1.6fr)_minmax(20rem,1fr)] lg:items-stretch">
         <CandlesPanel mint={mint} />

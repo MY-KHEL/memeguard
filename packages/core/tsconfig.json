@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "risk-config.json", "vitest.config.ts"]
+  "include": ["src/**/*.ts", "risk-config.json", "social-config.json", "vitest.config.ts"]
 }

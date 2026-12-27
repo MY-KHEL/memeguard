@@ -10,7 +10,9 @@ import { createHelius, type HeliusProvider } from "./helius";
 import { createCoinGecko, type CoinGeckoProvider } from "./coingecko";
 import { createJupiter, type JupiterProvider } from "./jupiter";
 import { createMarketData, type MarketDataFacade } from "./market-data";
+import { createMindshare, type MindshareProvider } from "./mindshare";
 import { createRugCheck, type RugCheckProvider } from "./rugcheck";
+import { createXMentions, type XMentionsProvider } from "./x-mentions";
 import type { ProviderDeps } from "./types";
 
 export * from "./types";
@@ -18,6 +20,7 @@ export * from "./candles";
 export { fetchJson } from "./http";
 export { createCache, cacheKey, type ProviderCache } from "./cache";
 export { createRateLimiter, createMemoryStore, type RateLimiter } from "./rate-limit";
+export { createCircuitBreaker, type CircuitBreaker } from "./circuit-breaker";
 export { createProviderClient, type ProviderClient, type ProviderClientConfig, type RequestOptions } from "./client";
 export * from "./dexscreener";
 export * from "./token-rows";
@@ -27,6 +30,8 @@ export * from "./helius";
 export * from "./rugcheck";
 export * from "./jupiter";
 export * from "./coingecko";
+export * from "./mindshare";
+export * from "./x-mentions";
 export * from "./market-data";
 
 export interface Providers {
@@ -37,6 +42,8 @@ export interface Providers {
   rugcheck: RugCheckProvider;
   jupiter: JupiterProvider;
   coingecko: CoinGeckoProvider;
+  mindshare: MindshareProvider;
+  xMentions: XMentionsProvider;
   marketData: MarketDataFacade;
   /** Which optional providers have credentials. Missing means UNVERIFIED downstream, never a pass. */
   configured: { birdeye: boolean; helius: boolean; jupiter: boolean };
@@ -50,6 +57,8 @@ export function createProviders(deps: ProviderDeps): Providers {
   const rugcheck = createRugCheck(deps);
   const jupiter = createJupiter(deps);
   const coingecko = createCoinGecko(deps);
+  const mindshare = createMindshare(deps);
+  const xMentions = createXMentions(deps);
   const marketData = createMarketData({ birdeye, geckoterminal, helius, now: deps.now });
   return {
     dexscreener,
@@ -59,6 +68,8 @@ export function createProviders(deps: ProviderDeps): Providers {
     rugcheck,
     jupiter,
     coingecko,
+    mindshare,
+    xMentions,
     marketData,
     configured: { birdeye: birdeye.isConfigured(), helius: helius.isConfigured(), jupiter: jupiter.isConfigured() },
   };

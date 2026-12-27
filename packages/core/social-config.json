@@ -1,0 +1,32 @@
+{
+  "config_version": "social-v1",
+  "notes": "Phase 7 Social Intelligence heuristics. Separate from risk-config.json and from the disabled social_legitimacy score factor. Missing inputs lower coverage and confidence; they are not manipulation evidence. When SOCIAL_DECISION_HOOKS is on, high-confidence manipulation may downgrade PASS→UNVERIFIED only; never upgrades BLOCKED.",
+  "freshness": {
+    "fresh_within_minutes": 30,
+    "stale_after_minutes": 180
+  },
+  "opportunity": {
+    "weights": {
+      "narrative_momentum": 25,
+      "independent_attention_growth": 25,
+      "verified_buyer_participation": 25,
+      "influencer_credibility": 15,
+      "attention_sustainability": 10
+    }
+  },
+  "manipulation": {
+    "weights": {
+      "coordinated_posting": 30,
+      "suspicious_promoter_exits": 25,
+      "influencer_wallet_concentration": 20,
+      "abnormal_engagement_concentration": 15,
+      "weak_attribution_in_positive_signal": 10
+    },
+    "high_risk_min_independent_signals": 2
+  },
+  "confidence": {
+    "base_when_full_coverage": 100,
+    "per_missing_component_penalty": 18,
+    "stale_penalty": 25
+  }
+}

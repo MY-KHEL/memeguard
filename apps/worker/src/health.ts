@@ -24,6 +24,7 @@ interface HealthDeps {
   regimeStats?: () => JobStats;
   outcomeStats?: () => JobStats;
   alertStats?: () => JobStats;
+  socialStats?: () => JobStats;
 }
 
 async function timed(check: () => Promise<unknown>): Promise<DependencyCheck> {
@@ -58,12 +59,14 @@ export async function buildHealthReport(deps: HealthDeps): Promise<WorkerHealth>
   const regime = deps.regimeStats?.();
   const outcomes = deps.outcomeStats?.();
   const alerts = deps.alertStats?.();
+  const social = deps.socialStats?.();
   const jobsOk =
     !isJobStale(scanner, uptimeSeconds) &&
     !isJobStale(risk, uptimeSeconds) &&
     !isJobStale(regime, uptimeSeconds) &&
     !isJobStale(outcomes, uptimeSeconds) &&
-    !isJobStale(alerts, uptimeSeconds);
+    !isJobStale(alerts, uptimeSeconds) &&
+    !isJobStale(social, uptimeSeconds);
   const allOk = postgresCheck.status === "ok" && redisCheck.status === "ok" && jobsOk;
   const report: WorkerHealth = {
     service: "worker",
@@ -77,6 +80,7 @@ export async function buildHealthReport(deps: HealthDeps): Promise<WorkerHealth>
     regime,
     outcomes,
     alerts,
+    social,
   };
   return workerHealthSchema.parse(report);
 }

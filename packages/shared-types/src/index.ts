@@ -5,3 +5,4 @@ export * from "./tokens";
 export * from "./risk";
 export * from "./trading";
 export * from "./push";
+export * from "./social";

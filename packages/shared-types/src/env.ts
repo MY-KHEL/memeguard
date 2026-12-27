@@ -39,8 +39,16 @@ export const providerKeysSchema = z.object({
   HELIUS_API_URL: optionalUrl,
   RUGCHECK_BASE_URL: optionalUrl,
   JUPITER_BASE_URL: optionalUrl,
+  KAITO_API_KEY: optionalKey,
+  COOKIE_API_KEY: optionalKey,
+  X_BEARER_TOKEN: optionalKey,
 });
 export type ProviderKeysEnv = z.infer<typeof providerKeysSchema>;
+
+const boolFlag = z
+  .string()
+  .optional()
+  .transform((v) => v === "true" || v === "1");
 
 const logLevel = z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info");
 
@@ -88,6 +96,11 @@ export const workerEnvSchema = providerKeysSchema.merge(vapidEnvSchema).extend({
   REGIME_INTERVAL_MS: z.coerce.number().int().min(60_000).default(1_800_000),
   OUTCOME_INTERVAL_MS: z.coerce.number().int().min(30_000).default(300_000),
   ALERT_INTERVAL_MS: z.coerce.number().int().min(5_000).default(15_000),
+  // Phase 7 Social Intelligence (shadow). Decision hooks stay off until reviewed.
+  SOCIAL_INTELLIGENCE: boolFlag,
+  SOCIAL_DECISION_HOOKS: boolFlag,
+  SOCIAL_INTERVAL_MS: z.coerce.number().int().min(60_000).default(600_000),
+  SOCIAL_PER_CYCLE: z.coerce.number().int().min(1).max(50).default(6),
 });
 export type WorkerEnv = z.infer<typeof workerEnvSchema>;
 
@@ -108,10 +121,17 @@ export const webEnvSchema = providerKeysSchema.merge(vapidEnvSchema).extend({
   DEV_WALLET: optionalWallet,
   CALIBRATION_ADMIN_WALLET: optionalWallet,
   // Phase 5. Missing or any value other than true/1 keeps live swaps off.
-  LIVE_TRADING: z
-    .string()
-    .optional()
-    .transform((v) => v === "true" || v === "1"),
+  LIVE_TRADING: boolFlag,
+  /** Admin override. True blocks all new live orders even when LIVE_TRADING is on. */
+  LIVE_KILL_SWITCH: boolFlag,
+  /**
+   * Comma-separated wallets allowed to live-trade when LIVE_TRADING is on.
+   * Empty deny-all (fail closed for beta).
+   */
+  LIVE_ALLOWLIST: z.string().optional().default(""),
+  // Phase 7. Web serves stored social snapshots when the worker flag is on.
+  SOCIAL_INTELLIGENCE: boolFlag,
+  SOCIAL_DECISION_HOOKS: boolFlag,
 });
 export type WebEnv = z.infer<typeof webEnvSchema>;
 

@@ -66,6 +66,7 @@ export const workerHealthSchema = z.object({
   regime: jobStatsSchema.optional(),
   outcomes: jobStatsSchema.optional(),
   alerts: jobStatsSchema.optional(),
+  social: jobStatsSchema.optional(),
 });
 export type WorkerHealth = z.infer<typeof workerHealthSchema>;
 

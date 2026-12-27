@@ -287,3 +287,159 @@ export const regimeSnapshots = pgTable("regime_snapshots", {
   avgPeakMcap: money("avg_peak_mcap"),
   regime: regimeEnum("regime").notNull(),
 });
+
+/** Phase 7 Social Intelligence. Mindshare naming avoids colliding with same-name crowding. */
+export const attributionClassEnum = pgEnum("attribution_class", [
+  "OPT_IN_VERIFIED",
+  "DIRECT_PUBLIC",
+  "CORROBORATED",
+  "INFERRED",
+]);
+export const attributionStatusEnum = pgEnum("attribution_status", ["active", "revoked", "expired"]);
+export const socialFreshnessEnum = pgEnum("social_freshness", ["fresh", "stale", "missing"]);
+
+export const mindshareNarratives = pgTable("mindshare_narratives", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  key: text("key").notNull().unique(),
+  displayName: text("display_name").notNull(),
+  metadata: jsonb("metadata").notNull().default({}),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
+
+export const mindshareSnapshots = pgTable(
+  "mindshare_snapshots",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    narrativeId: uuid("narrative_id")
+      .notNull()
+      .references(() => mindshareNarratives.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull(),
+    observedAt: ts("observed_at").notNull(),
+    mindshareShare: numeric("mindshare_share", { precision: 12, scale: 6 }),
+    reportedDelta7d: numeric("reported_delta_7d", { precision: 12, scale: 6 }),
+    sourceRef: text("source_ref"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("mindshare_snapshots_narrative_observed_idx").on(t.narrativeId, t.observedAt),
+    uniqueIndex("mindshare_snapshots_provider_bucket_idx").on(t.narrativeId, t.provider, t.observedAt),
+  ],
+);
+
+export const tokenMindshare = pgTable(
+  "token_mindshare",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    mint: text("mint")
+      .notNull()
+      .references(() => tokens.mint, { onDelete: "cascade" }),
+    narrativeId: uuid("narrative_id")
+      .notNull()
+      .references(() => mindshareNarratives.id, { onDelete: "cascade" }),
+    matchMethod: text("match_method").notNull(),
+    confidence: integer("confidence").notNull(),
+    evidence: jsonb("evidence").notNull().default({}),
+    observedAt: ts("observed_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("token_mindshare_mint_idx").on(t.mint, t.observedAt),
+    uniqueIndex("token_mindshare_mint_narrative_idx").on(t.mint, t.narrativeId),
+  ],
+);
+
+export const socialAccounts = pgTable(
+  "social_accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    provider: text("provider").notNull(),
+    providerAccountId: text("provider_account_id").notNull(),
+    handle: text("handle"),
+    metrics: jsonb("metrics").notNull().default({}),
+    observedAt: ts("observed_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("social_accounts_provider_id_idx").on(t.provider, t.providerAccountId)],
+);
+
+export const socialMentions = pgTable(
+  "social_mentions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    provider: text("provider").notNull(),
+    providerPostId: text("provider_post_id").notNull(),
+    accountId: uuid("account_id").references(() => socialAccounts.id, { onDelete: "set null" }),
+    mint: text("mint")
+      .notNull()
+      .references(() => tokens.mint, { onDelete: "cascade" }),
+    matchMethod: text("match_method").notNull(),
+    postedAt: ts("posted_at").notNull(),
+    engagement: jsonb("engagement").notNull().default({}),
+    excerptRef: text("excerpt_ref"),
+    observedAt: ts("observed_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("social_mentions_provider_post_idx").on(t.provider, t.providerPostId),
+    index("social_mentions_mint_posted_idx").on(t.mint, t.postedAt),
+  ],
+);
+
+export const walletAttributions = pgTable(
+  "wallet_attributions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    wallet: text("wallet").notNull(),
+    chain: text("chain").notNull().default("solana"),
+    accountId: uuid("account_id").references(() => socialAccounts.id, { onDelete: "set null" }),
+    attributionClass: attributionClassEnum("attribution_class").notNull(),
+    confidence: integer("confidence").notNull(),
+    evidenceSource: text("evidence_source").notNull(),
+    evidenceRef: text("evidence_ref"),
+    status: attributionStatusEnum("status").notNull().default("active"),
+    observedAt: ts("observed_at").notNull().defaultNow(),
+    expiresAt: ts("expires_at"),
+    revokedAt: ts("revoked_at"),
+  },
+  (t) => [
+    index("wallet_attributions_wallet_idx").on(t.wallet, t.chain),
+    index("wallet_attributions_account_idx").on(t.accountId),
+  ],
+);
+
+export const coordinationSignals = pgTable(
+  "coordination_signals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    mint: text("mint")
+      .notNull()
+      .references(() => tokens.mint, { onDelete: "cascade" }),
+    windowStart: ts("window_start").notNull(),
+    windowEnd: ts("window_end").notNull(),
+    signalType: text("signal_type").notNull(),
+    severity: integer("severity").notNull(),
+    features: jsonb("features").notNull().default({}),
+    evidenceIds: jsonb("evidence_ids").notNull().default([]),
+    detectorVersion: text("detector_version").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("coordination_signals_mint_window_idx").on(t.mint, t.windowStart)],
+);
+
+export const socialRiskSnapshots = pgTable(
+  "social_risk_snapshots",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    mint: text("mint")
+      .notNull()
+      .references(() => tokens.mint, { onDelete: "cascade" }),
+    opportunity: integer("opportunity"),
+    manipulationRisk: integer("manipulation_risk"),
+    confidence: integer("confidence").notNull(),
+    coverage: jsonb("coverage").notNull().default({}),
+    components: jsonb("components").notNull().default({}),
+    freshness: socialFreshnessEnum("freshness").notNull(),
+    scoreVersion: text("score_version").notNull(),
+    asOf: ts("as_of"),
+    computedAt: ts("computed_at").notNull().defaultNow(),
+    decisionContribution: jsonb("decision_contribution").notNull().default({ status: "informational", reasonCodes: [] }),
+  },
+  (t) => [index("social_risk_snapshots_mint_computed_idx").on(t.mint, t.computedAt)],
+);

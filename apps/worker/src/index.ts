@@ -13,6 +13,7 @@ import { createOutcomeTracker } from "./outcomes/run";
 import { createRegimeWorker } from "./regime/run";
 import { createRiskWorker } from "./risk/run";
 import { createScanner } from "./scanner/run";
+import { createSocialWorker } from "./social/run";
 
 const WORKER_VERSION = "0.1.0";
 
@@ -159,6 +160,17 @@ const alerts = createAlertWorker({
   env,
 });
 
+const social = createSocialWorker({
+  db,
+  redis,
+  providers,
+  log: log.child({ module: "social" }),
+  enabled: Boolean(env.SOCIAL_INTELLIGENCE),
+  decisionHooks: Boolean(env.SOCIAL_DECISION_HOOKS),
+  intervalMs: env.SOCIAL_INTERVAL_MS,
+  perCycle: env.SOCIAL_PER_CYCLE,
+});
+
 const server = startHealthServer(env.WORKER_PORT, {
   sql,
   redis,
@@ -170,6 +182,7 @@ const server = startHealthServer(env.WORKER_PORT, {
   regimeStats: () => regime.stats(),
   outcomeStats: () => outcomes.stats(),
   alertStats: () => alerts.stats(),
+  socialStats: () => social.stats(),
 });
 
 // Start scanning once Redis has settled (connected or failed) so the first
@@ -184,6 +197,7 @@ void redisReady.then(() => {
   alerts.start();
   regime.start();
   outcomes.start();
+  social.start();
   const runRisk = () => {
     void risk.runCycle().catch((error: unknown) => log.warn({ err: String(error) }, "risk timer failed"));
   };
@@ -203,6 +217,7 @@ async function shutdown(signal: string) {
   regime.stop();
   outcomes.stop();
   alerts.stop();
+  social.stop();
   server.close();
   await Promise.allSettled([closeDb(), redis.quit()]);
   process.exit(0);
