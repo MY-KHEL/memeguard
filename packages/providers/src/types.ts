@@ -15,7 +15,16 @@ export type ProviderResult<T> =
   | { ok: true; data: T; fetchedAt: string; fromCache: boolean; source: ProviderName }
   | { ok: false; reason: ProviderFailureReason; error?: string; source: ProviderName };
 
-export type ProviderName = "dexscreener" | "geckoterminal" | "birdeye" | "helius" | "rugcheck" | "jupiter" | "coingecko";
+export type ProviderName =
+  | "dexscreener"
+  | "geckoterminal"
+  | "birdeye"
+  | "helius"
+  | "rugcheck"
+  | "jupiter"
+  | "coingecko"
+  | "mindshare"
+  | "x";
 
 export function fail<T = never>(
   source: ProviderName,
@@ -54,6 +63,10 @@ export interface ProviderEnv {
   RUGCHECK_API_KEY?: string;
   JUPITER_API_KEY?: string;
   COINGECKO_API_KEY?: string;
+  /** Phase 7 Social Intelligence. Empty keeps fixture adapters. */
+  KAITO_API_KEY?: string;
+  COOKIE_API_KEY?: string;
+  X_BEARER_TOKEN?: string;
   /** Base URL overrides. Used in tests and to simulate outages. */
   DEXSCREENER_BASE_URL?: string;
   COINGECKO_BASE_URL?: string;

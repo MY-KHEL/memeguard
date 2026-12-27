@@ -10,7 +10,7 @@ export {
 export { checkLimits, effectiveMaxPct, applyRegimeToLimits } from "./limits";
 export { fillBuy, fillSell, applyAddOnBuy, type BuyQuote, type SellQuote } from "./paper";
 export { inventoryFromFills, markPosition, dailyLossPct, type FillLeg } from "./pnl";
-export { assertLiveDisabled } from "./live";
+export { liveMaxOrderSol, liveReportMaxAgeMs } from "./live";
 export type {
   LimitRule,
   LimitViolation,

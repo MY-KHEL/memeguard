@@ -5,6 +5,7 @@ import { DEFAULT_ALERT_PREFS, alertPrefsSchema, limitOverridesSchema, vapidConfi
 import { latestRegime } from "@/lib/regime";
 import { getDb } from "@/lib/db";
 import { getWebEnv } from "@/lib/env";
+import { isLiveKillSwitchOn, parseLiveAllowlist, walletAllowlisted } from "@/lib/trading/live-access";
 import { getSession } from "./session";
 import { dailyLossPct } from "@meme-guard/trading";
 
@@ -13,6 +14,8 @@ export interface UserSettings {
   alerts?: AlertPrefs;
   lastLosingTradeAt?: string | null;
   dailyLoss?: { date: string; startEquitySol: number };
+  /** Per-user live deny. Undefined/true allows when wallet is on LIVE_ALLOWLIST. */
+  liveAllowed?: boolean;
 }
 
 export function num(value: string | number | null | undefined): number {
@@ -37,6 +40,7 @@ export function parseSettings(raw: unknown): UserSettings {
             startEquitySol: num((o.dailyLoss as { startEquitySol?: string | number | null }).startEquitySol),
           }
         : undefined,
+    liveAllowed: typeof o.liveAllowed === "boolean" ? o.liveAllowed : undefined,
   };
 }
 
@@ -65,6 +69,12 @@ export async function toSessionUser(
   const regime = extras.regime !== undefined ? extras.regime : await latestRegime();
   const limitSettings = resolveLimits(settings.limits);
   const limits = applyRegimeToLimits(limitSettings, regime);
+  const kill = await isLiveKillSwitchOn();
+  const allowlisted =
+    env.LIVE_TRADING &&
+    !kill &&
+    walletAllowlisted(user.walletAddress, parseLiveAllowlist(env.LIVE_ALLOWLIST)) &&
+    settings.liveAllowed !== false;
   return {
     userId: user.id,
     wallet: user.walletAddress,
@@ -78,6 +88,8 @@ export async function toSessionUser(
     alerts: settings.alerts ?? DEFAULT_ALERT_PREFS,
     pushEmailConfigured: { webPush: vapidConfig(env) !== null, email: false },
     liveTrading: env.LIVE_TRADING,
+    liveAllowlisted: allowlisted,
+    liveKillSwitch: kill,
   };
 }
 

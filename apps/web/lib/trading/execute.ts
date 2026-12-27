@@ -37,10 +37,16 @@ export async function latestRisk(mint: string) {
   return row ?? null;
 }
 
-export function reportTradable(row: typeof schema.riskReports.$inferSelect | null, now = new Date()): { ok: true; band: ScoreBand | null } | { ok: false; rule: "not_tradable" | "report_stale" } {
+export type RiskReportRow = typeof schema.riskReports.$inferSelect;
+
+export function reportTradable(
+  row: RiskReportRow | null,
+  now = new Date(),
+  maxAgeMs?: number,
+): { ok: true; band: ScoreBand | null } | { ok: false; rule: "not_tradable" | "report_stale" } {
   if (!row || row.verdict !== "PASS" || row.score === null) return { ok: false, rule: "not_tradable" };
-  const ageMin = (now.getTime() - row.ts.getTime()) / 60_000;
-  if (ageMin > tradingConfig.discipline.max_report_age_minutes) return { ok: false, rule: "report_stale" };
+  const limitMs = maxAgeMs ?? tradingConfig.discipline.max_report_age_minutes * 60_000;
+  if (now.getTime() - row.ts.getTime() > limitMs) return { ok: false, rule: "report_stale" };
   const breakdown = row.scoreBreakdown as { band?: ScoreBand };
   return { ok: true, band: breakdown.band ?? null };
 }

@@ -71,6 +71,8 @@ export interface JupiterProvider {
     amountRaw: string;
     taker: string;
     slippageBps?: number;
+    /** Optional; when > 0 passed as prioritizationFeeLamports on /order. */
+    priorityFeeLamports?: number;
   }): Promise<ProviderResult<JupiterSwapOrder>>;
   /**
    * POST /swap/v2/execute with a wallet-signed transaction. Never holds a private key.
@@ -165,10 +167,19 @@ export function createJupiter(deps: ProviderDeps, client?: ProviderClient): Jupi
       return succeed("jupiter", order, res.fromCache);
     },
 
-    async buildSwapOrder({ inputMint, outputMint, amountRaw, taker, slippageBps = 100 }) {
+    async buildSwapOrder({ inputMint, outputMint, amountRaw, taker, slippageBps = 100, priorityFeeLamports }) {
       const res = await http.request({
         path: "/swap/v2/order",
-        query: { inputMint, outputMint, amount: amountRaw, taker, slippageBps },
+        query: {
+          inputMint,
+          outputMint,
+          amount: amountRaw,
+          taker,
+          slippageBps,
+          ...(priorityFeeLamports && priorityFeeLamports > 0
+            ? { prioritizationFeeLamports: priorityFeeLamports }
+            : {}),
+        },
         schema: orderSchema,
       });
       if (!res.ok) return res;

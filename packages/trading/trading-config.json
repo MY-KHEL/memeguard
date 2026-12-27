@@ -1,6 +1,6 @@
 {
-  "config_version": "2026.10.05-5",
-  "notes": "Discipline defaults and safe bounds (docs/SPEC.md section 7 Phase 3–4). Logic in limits.ts and paper.ts must read from this file, never hardcode.",
+  "config_version": "2026.11.10-1",
+  "notes": "Discipline defaults and safe bounds (docs/SPEC.md section 7 Phase 3–5). Logic in limits.ts and paper.ts must read from this file, never hardcode. Live report age is seconds; paper uses minutes.",
   "paper": {
     "starting_balance_sol": 50
   },
@@ -34,7 +34,9 @@
   },
   "live": {
     "interval_ms": 1000,
-    "max_watched_mints": 90
+    "max_watched_mints": 90,
+    "max_report_age_seconds": 15,
+    "priority_fee_lamports": 0
   },
   "execution": {
     "max_order_sol": 0.1

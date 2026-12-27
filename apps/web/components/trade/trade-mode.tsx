@@ -51,8 +51,8 @@ export function LiveModeNote({ enabled }: { enabled: boolean }) {
   return (
     <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
       {enabled
-        ? "Live builds a Jupiter swap for the signed-in wallet. After you sign, Meme Guard lands it through Jupiter and records the trade only once it is confirmed."
-        : "Live is available here and switched off on this server. Choosing it does not send a wallet transaction. Paper fills stay on the Paper tab."}
+        ? "Live builds a Jupiter swap for the signed-in wallet. After you sign, Meme Guard lands it through Jupiter and records the trade only once it is confirmed. Max size and allowlist caps apply."
+        : "Live stays off until LIVE_TRADING is on, the kill switch is off, and your wallet is on LIVE_ALLOWLIST. Choosing Live here does not send a transaction."}
     </p>
   );
 }

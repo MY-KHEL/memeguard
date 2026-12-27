@@ -92,6 +92,9 @@ export const sessionUserSchema = z.object({
   pushEmailConfigured: z.object({ webPush: z.boolean(), email: z.boolean() }),
   /** Server flag. The Live control stays visible when this is false. */
   liveTrading: z.boolean().default(false),
+  /** Wallet is on LIVE_ALLOWLIST (and kill switch is off). */
+  liveAllowlisted: z.boolean().default(false),
+  liveKillSwitch: z.boolean().default(false),
 });
 export type SessionUser = z.infer<typeof sessionUserSchema>;
 
@@ -130,6 +133,20 @@ export const paperSellSchema = z.object({
   close: z.boolean().optional(),
 });
 export type PaperSellInput = z.infer<typeof paperSellSchema>;
+
+/** Signed Jupiter sell. Same gates as live buy; recorded only after Jupiter Success. */
+export const liveSellSchema = paperSellSchema.extend({
+  requestId: z.string().min(1),
+  signedTransaction: z.string().min(1),
+});
+export type LiveSellInput = z.infer<typeof liveSellSchema>;
+
+export const liveSellOrderSchema = z.object({
+  positionId: z.string().uuid(),
+  tokenAmount: z.number().positive().optional(),
+  close: z.boolean().optional(),
+});
+export type LiveSellOrderInput = z.infer<typeof liveSellOrderSchema>;
 
 export const quotePreviewSchema = z.object({
   ok: z.boolean(),

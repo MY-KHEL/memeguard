@@ -40,6 +40,10 @@ export const tradingConfigSchema = z.object({
   live: z.object({
     interval_ms: z.number().int().positive(),
     max_watched_mints: z.number().int().positive(),
+    /** Pre-trade risk report must be fresher than this (Phase 5). */
+    max_report_age_seconds: z.number().positive(),
+    /** Optional priority fee hint for Jupiter order builds; 0 leaves Jupiter defaults. */
+    priority_fee_lamports: z.number().int().nonnegative(),
   }),
   execution: z.object({
     max_order_sol: z.number().positive(),

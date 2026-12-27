@@ -53,7 +53,8 @@ export function PaperBuyForm({
   const [localMode, setLocalMode] = useState<"paper" | "live">("paper");
   const mode = tradeMode?.mode ?? localMode;
   const setMode = tradeMode?.setMode ?? setLocalMode;
-  const liveEnabled = tradeMode?.liveEnabled ?? me?.liveTrading ?? false;
+  const liveEnabled =
+    (tradeMode?.liveEnabled ?? me?.liveTrading ?? false) && (me?.liveAllowlisted ?? false) && !(me?.liveKillSwitch ?? false);
   const position = useOpenPaperPosition(mint);
   const { ticks } = useLive();
   const mark = position ? liveMark(position, ticks[mint]?.priceUsd ?? null) : null;

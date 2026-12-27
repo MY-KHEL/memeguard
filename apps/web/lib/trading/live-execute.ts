@@ -5,9 +5,9 @@ import { applyAddOnBuy, fillBuy, tradingConfig } from "@meme-guard/trading";
 import type { ExitPlan, LiveBuyInput } from "@meme-guard/shared-types";
 import { getDb } from "@/lib/db";
 import { getProviders } from "@/lib/providers";
-import { getWebEnv } from "@/lib/env";
-import { num } from "@/lib/auth/user";
-import { asNumber, latestRisk, loadDecimals, reportTradable, tokenMarket } from "./execute";
+import { num, parseSettings } from "@/lib/auth/user";
+import { asNumber, latestRisk, loadDecimals, tokenMarket } from "./execute";
+import { assertLiveAccess, liveMaxOrderSol, reportTradableLive } from "./live-gates";
 import { publishLive } from "./publish";
 
 const LAMPORTS = 1_000_000_000;
@@ -52,7 +52,7 @@ export async function confirmLiveSwap(opts: {
 }): Promise<ConfirmLiveResult> {
   if (!opts.enabled) return { ok: false, status: 403, error: "live trading is off" };
   if (!opts.tradable) return { ok: false, status: 403, error: "not tradable" };
-  if (!(opts.sizeSol > 0) || opts.sizeSol > tradingConfig.execution.max_order_sol) {
+  if (!(opts.sizeSol > 0) || opts.sizeSol > liveMaxOrderSol()) {
     return { ok: false, status: 422, error: "order too large" };
   }
   const landed = await opts.execute({
@@ -74,10 +74,15 @@ export type LiveBuyResult =
 
 /** Confirm on-chain via Jupiter, then record the live position. Never holds a private key. */
 export async function liveBuy(user: typeof schema.users.$inferSelect, input: LiveBuyInput): Promise<LiveBuyResult> {
-  if (!getWebEnv().LIVE_TRADING) return { ok: false, status: 403, error: "live trading is off" };
+  const access = await assertLiveAccess({ wallet: user.walletAddress, settings: parseSettings(user.settings) });
+  if (!access.ok) return access;
 
-  const report = reportTradable(await latestRisk(input.mint));
+  const report = reportTradableLive(await latestRisk(input.mint));
   if (!report.ok) return { ok: false, status: 403, error: report.rule };
+
+  if (!(input.sizeSol > 0) || input.sizeSol > liveMaxOrderSol()) {
+    return { ok: false, status: 422, error: "order too large" };
+  }
 
   const thesis = input.thesis.trim();
   const sellReason = input.sellReason.trim();
