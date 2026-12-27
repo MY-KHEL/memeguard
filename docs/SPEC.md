@@ -237,6 +237,31 @@ Tasks
 
 Acceptance: Penetration checklist passed, legal sign-off obtained, beta users complete a paper-to-live path without support.
 
+### Phase 7: Social Intelligence (parallel shadow track)
+
+Social Intelligence supplements contract, liquidity, holder, and market checks. It answers whether attention looks broad and durable or concentrated and potentially coordinated. It never certifies a token as safe and never recommends a purchase.
+
+Scores (separate from the main risk score; config in `packages/core/social-config.json`):
+
+- **Social Opportunity (0–100):** strength and durability of observed attention and participation.
+- **Social Manipulation Risk (0–100):** suspicious concentration, coordination, or promotional-exit indicators.
+- **Confidence / coverage:** completeness, freshness, and how many components were available.
+
+Rules:
+
+1. Existing critical `BLOCKED` outcomes stay authoritative. Social opportunity cannot upgrade a blocked token.
+2. Missing or stale social data lowers confidence; it is not itself evidence of manipulation and must not invent danger.
+3. Low attention alone does not block a technically acceptable token.
+4. High manipulation risk requires multiple independent indicators before any future decision hook treats it as more than informational.
+5. Long-running collection runs in `apps/worker`, never inside Next.js route handlers.
+6. Ship in **shadow mode** first (`SOCIAL_INTELLIGENCE` on, `SOCIAL_DECISION_HOOKS` off): show scores and evidence on the coin detail page above the chart/trade row; do not change PASS/BLOCKED/UNVERIFIED until hooks are reviewed and enabled.
+7. Keep `social_legitimacy` in `risk-config.json` disabled; do not silently fill that factor from this phase.
+8. Prefer mindshare / social naming. Do not collide with same-name crowding in `apps/worker/src/risk/narrative.ts`.
+9. Minimize retained social text; respect provider terms; never request seed phrases or private keys. Opt-in wallet attribution (later) uses a narrow signed message only.
+10. Copy describes observed patterns and uncertainty (“potential pattern”, “possible association”), never intent, identity as fact, or guaranteed outcomes.
+
+Acceptance (shadow): fixture or live providers write versioned `social_risk_snapshots`; coin detail shows opportunity, manipulation, confidence, and freshness above the chart without affecting trade gates; missing keys degrade to not_configured/stale without fake zeros; unit tests cover scoring boundaries and the no-upgrade-BLOCKED invariant.
+
 ## 8. Security and legal checklist
 
 - Never request, store or log seed phrases or private keys. The wallet signs everything.

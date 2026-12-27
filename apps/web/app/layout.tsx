@@ -10,6 +10,7 @@ import { LiveStatus } from "@/lib/live";
 import { NotificationBell } from "@/components/notifications/bell";
 import { RegimeBanner } from "@/components/regime-banner";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { OfficialDomain } from "@/components/official-domain";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 
 const geistSans = Geist({
@@ -42,6 +43,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/" className="min-w-0 truncate text-[15px] font-semibold tracking-tight">
                 Meme Guard
               </Link>
+              <OfficialDomain />
               <DesktopNav />
               <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
                 <LiveStatus className="hidden xl:inline-flex" />
@@ -57,7 +59,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <RiskDisclosure />
           <main className="mx-auto w-full min-w-0 max-w-6xl flex-1 px-4 py-8 font-sans sm:px-6 sm:py-12 lg:px-8 lg:py-16">{children}</main>
           <footer className="border-t border-border px-4 py-8 text-center font-sans text-xs leading-relaxed text-muted-foreground sm:px-6 lg:px-8">
-            Non-custodial. Meme Guard never holds funds, seed phrases or private keys. Risk-reduced, not risk-free.
+            Non-custodial. Meme Guard never holds funds, seed phrases or private keys. Risk-reduced, not risk-free.{" "}
+            <Link href="/onboarding" className="underline underline-offset-2">
+              Onboarding
+            </Link>
+            {" · "}
+            <Link href="/legal" className="underline underline-offset-2">
+              Legal
+            </Link>
           </footer>
         </WalletProviders>
       </body>

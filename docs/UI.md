@@ -264,9 +264,9 @@ Summary:
 
 Meta line: "Config {version}", then the band with the underscore turned into a space when a band exists, then "evaluated {local datetime}" unless the report is pending.
 
-The table scrolls sideways below about 28rem. Columns: Rule, Value, Threshold, Result. Result is uppercase and colored pass / fail / unverified. A rule's `detail` sits under the rule name in the sans face, muted. Null is an em dash. Booleans are "yes" and "no".
+The table scrolls sideways below about 28rem. Columns: Rule, Value, Threshold, Result. Rule titles are plain language (for example "Mint authority revoked"), not snake_case ids. A rule's `detail` sits under the title, muted; the data source sits under that in mono. Value and threshold use readable units (% , SOL, ×, $) when the rule implies them. Result is "Pass" / "Fail" / "Unverified" and colored. Null is an em dash. Booleans are "yes" and "no".
 
-When `factors` is non-empty, a heading "Score factors" and a list. Each row is the factor name, "(disabled)" or "(unverified)" when those flags are set, the detail underneath, and the score to two decimals or an em dash.
+When `factors` is non-empty, a heading "Score factors" and a list. Each row is a plain-language factor title, "(not scored yet)" or "(data missing)" when those flags are set, the detail underneath, and the score to two decimals or an em dash.
 
 When `unavailableSources` is non-empty: "Unavailable sources: {comma list}".
 
