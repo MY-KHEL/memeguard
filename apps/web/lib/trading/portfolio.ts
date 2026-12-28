@@ -7,8 +7,6 @@ import { getDb } from "@/lib/db";
 import { lockStatus, num, type UserSettings } from "@/lib/auth/user";
 import { fillPriceUsd } from "./chart-marks";
 import { asNumber, equityFor, solUsdPrice } from "./execute";
-import { publishLive } from "./publish";
-import { deliverWebPush } from "@/lib/push";
 
 function planOf(raw: unknown): ExitPlan {
   const parsed = exitPlanSchema.safeParse(raw);
@@ -148,46 +146,4 @@ export async function loadPortfolio(user: typeof schema.users.$inferSelect, sett
     open,
     closed: items.filter((i) => i.status === "closed"),
   };
-}
-
-export async function maybeNotifyLevels(userId: string, portfolio: PortfolioResponse): Promise<void> {
-  const { db } = getDb();
-  for (const pos of portfolio.open) {
-    if (pos.stopHit) {
-      await insertOnce(db, userId, "stop_hit", `stop:${pos.id}`, { mint: pos.mint, stopPriceUsd: pos.exitPlan.stopPriceUsd });
-    }
-    for (const multiple of pos.ladderHits) {
-      await insertOnce(db, userId, "ladder_hit", `ladder:${pos.id}:${multiple}`, { mint: pos.mint, multiple });
-    }
-  }
-}
-
-async function insertOnce(
-  db: ReturnType<typeof getDb>["db"],
-  userId: string,
-  type: string,
-  key: string,
-  payload: Record<string, unknown>,
-) {
-  const stored = {
-    title: type === "stop_hit" ? "Stop hit" : "Ladder level",
-    body: type === "stop_hit" ? "Thin liquidity can slip." : "A scale-out level was reached.",
-    urgent: type === "stop_hit",
-    ...payload,
-  };
-  const inserted = await db
-    .insert(schema.notifications)
-    .values({
-      userId,
-      type,
-      dedupKey: key,
-      payload: stored,
-    })
-    .onConflictDoNothing()
-    .returning({ id: schema.notifications.id });
-  const id = inserted[0]?.id;
-  if (id) {
-    await publishLive({ type: "notification.new", userId, notificationId: id, ts: new Date().toISOString() });
-    await deliverWebPush(db, userId, stored);
-  }
 }

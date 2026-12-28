@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
   // Node-only server packages: logger, Postgres driver, Redis client.
   serverExternalPackages: ["pino", "postgres", "ioredis", "web-push"],
   poweredByHeader: false,
+  allowedDevOrigins: ['172.20.10.2'],
 };
 
 export default nextConfig;

@@ -155,6 +155,7 @@ const outcomes = createOutcomeTracker({
 
 const alerts = createAlertWorker({
   db,
+  providers,
   bus: liveBus,
   log: log.child({ module: "alerts" }),
   intervalMs: env.ALERT_INTERVAL_MS,
