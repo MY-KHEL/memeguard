@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { createProviderClient, type ProviderClient } from "./client";
-import { succeed, type ProviderDeps, type ProviderResult } from "./types";
+import { succeed, WAITING_USER, type ProviderDeps, type ProviderResult } from "./types";
 
 /**
  * Jupiter Swap API V2. Docs: https://developers.jup.ag/docs/swap/index.md
@@ -10,6 +10,8 @@ import { succeed, type ProviderDeps, type ProviderResult } from "./types";
 
 export const JUPITER_BASE_URL = "https://api.jup.ag";
 export const SOL_MINT = "So11111111111111111111111111111111111111112";
+/** Long enough to reuse a preview made a moment ago, short enough that a fill uses a fresh price. */
+const QUOTE_TTL_SECONDS = 3;
 
 const orderSchema = z
   .object({
@@ -64,7 +66,7 @@ export interface JupiterExecuteResult {
 
 export interface JupiterProvider {
   isConfigured(): boolean;
-  quoteSwap(opts: { inputMint: string; outputMint: string; amountRaw: string; slippageBps?: number }): Promise<ProviderResult<JupiterSwapQuote>>;
+  quoteSwap(opts: { inputMint: string; outputMint: string; amountRaw: string; slippageBps?: number; waitingUser?: boolean }): Promise<ProviderResult<JupiterSwapQuote>>;
   /** GET /swap/v2/order with taker. Returns a transaction for the wallet to sign. Never signs. */
   buildSwapOrder(opts: {
     inputMint: string;
@@ -161,12 +163,13 @@ export function createJupiter(deps: ProviderDeps, client?: ProviderClient): Jupi
   return {
     isConfigured: () => Boolean(apiKey),
 
-    async quoteSwap({ inputMint, outputMint, amountRaw, slippageBps = 100 }) {
+    async quoteSwap({ inputMint, outputMint, amountRaw, slippageBps = 100, waitingUser = false }) {
       const res = await http.request({
         path: "/swap/v2/order",
         query: { inputMint, outputMint, amount: amountRaw, slippageBps },
         schema: orderSchema,
-        cache: { parts: ["swap", inputMint, outputMint, amountRaw, String(slippageBps)], ttlSeconds: 15 },
+        cache: { parts: ["swap", inputMint, outputMint, amountRaw, String(slippageBps)], ttlSeconds: QUOTE_TTL_SECONDS },
+        ...(waitingUser ? WAITING_USER : {}),
       });
       if (!res.ok) return res;
       const order = mapOrder(res.data, { inputMint, outputMint, amountRaw, withTransaction: false });

@@ -37,6 +37,13 @@ function failed(check: ReturnType<typeof checkLimits>, rule: string) {
 }
 
 describe("checkLimits", () => {
+  it("gives an unknown market cap the small-coin cap", () => {
+    expect(failed(checkLimits(state(), req({ marketCapUsd: null, sizeSol: 1 })), "max_pct_low_mcap")).toHaveLength(0);
+    const over = checkLimits(state(), req({ marketCapUsd: null, sizeSol: 1.01 }));
+    expect(over.applied.maxPct).toBe(tradingConfig.limits.max_pct_low_mcap.default);
+    expect(failed(over, "max_pct_low_mcap")).toHaveLength(1);
+  });
+
   it("passes at the per-coin bound and fails one increment over", () => {
     const at = checkLimits(state(), req({ sizeSol: 2.5 }));
     expect(at.ok).toBe(true);

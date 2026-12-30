@@ -34,6 +34,29 @@ export function inventoryFromFills(fills: FillLeg[]): { remainingTokens: number;
   };
 }
 
+/** One sale. Dollar prices are null for trades saved before they were recorded. */
+export interface SaleLeg {
+  sol: number;
+  /** Dollar price received per token. */
+  priceUsd: number | null;
+  /** Dollar market price at that moment. */
+  marketPriceUsd: number | null;
+}
+
+/**
+ * SOL lost between the market price and what the sales paid (price impact and fees).
+ * Negative when the sales paid more than the price shown. Null if any sale lacks its prices.
+ */
+export function sellingCostSol(sales: SaleLeg[]): number | null {
+  if (sales.length === 0) return null;
+  let cost = 0;
+  for (const sale of sales) {
+    if (!sale.priceUsd || !sale.marketPriceUsd || !(sale.priceUsd > 0) || !(sale.marketPriceUsd > 0)) return null;
+    cost += sale.sol * (sale.marketPriceUsd / sale.priceUsd) - sale.sol;
+  }
+  return cost;
+}
+
 /** Mark-to-market in SOL. markPriceSol is SOL per token (same unit as fill price). */
 export function markPosition(
   remainingTokens: number,

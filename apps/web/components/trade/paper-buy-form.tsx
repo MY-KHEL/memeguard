@@ -7,16 +7,15 @@ import { tradingConfig } from "@meme-guard/trading";
 import type { QuotePreview, ScoreBand } from "@meme-guard/shared-types";
 import { api, ApiError } from "@/lib/api-client";
 import { useSession } from "@/components/wallet/session-provider";
-import { fmtPct, fmtPrice, shortAddress } from "@/lib/format";
-import { useLive } from "@/lib/live";
-import { notifyPaperFill, useOpenPaperPosition } from "@/lib/paper-position";
-import { liveMark, pnlClass } from "@/lib/trading/live-mark";
-import { downloadPnlCard, formatHoldDuration, signedSolText } from "@/lib/trading/pnl-card";
+import { fmtPct, fmtPrice } from "@/lib/format";
+import { useOpenPaperPosition, usePortfolio } from "@/lib/paper-position";
 import { limitRefusal, paperSizeAllowance, sizeCapNote } from "@/lib/trading/size-note";
+import { tradeFailureText } from "@/lib/trading/trade-result";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { ClosedPositionCard, OpenPositionCard } from "./position-card";
 import { LiveModeNote, ModeButtons, TradeModeContext } from "./trade-mode";
 
 const defaultLadder = tradingConfig.exit_plan.default_ladder.map((s) => ({ multiple: s.multiple, sellPct: s.sell_pct }));
@@ -30,12 +29,6 @@ function solFromLamports(lamports: string | null): string {
 function baseUnits(raw: string | null): string {
   if (!raw || !/^\d+$/.test(raw)) return raw ?? "—";
   return raw.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
-
-function holdUntilNow(openedAt: string): { holdMs: number; atIso: string } {
-  const now = Date.now();
-  const openedMs = new Date(openedAt).getTime();
-  return { holdMs: Number.isFinite(openedMs) ? Math.max(0, now - openedMs) : 0, atIso: new Date(now).toISOString() };
 }
 
 export function PaperBuyForm({
@@ -62,8 +55,7 @@ export function PaperBuyForm({
   const liveEnabled =
     (tradeMode?.liveEnabled ?? me?.liveTrading ?? false) && (me?.liveAllowlisted ?? false) && !(me?.liveKillSwitch ?? false);
   const position = useOpenPaperPosition(mint);
-  const { ticks } = useLive();
-  const mark = position ? liveMark(position, ticks[mint]?.priceUsd ?? null) : null;
+  const { data, justClosed, apply, load } = usePortfolio();
   /** What the user typed. Null until then, so the form suggests the largest allowed size. */
   const [typedSize, setTypedSize] = useState<string | null>(null);
   const [thesis, setThesis] = useState("");
@@ -76,38 +68,16 @@ export function PaperBuyForm({
   const [fomoAsk, setFomoAsk] = useState(false);
   const [fomoConfirmed, setFomoConfirmed] = useState(false);
   const [liveQuote, setLiveQuote] = useState<Awaited<ReturnType<typeof api.liveOrder>> | null>(null);
-  const [closedPnl, setClosedPnl] = useState<{
-    pnlSol: number;
-    pnlPct: number | null;
-    investedSol: number;
-    holdMs: number;
-    atIso: string;
-  } | null>(null);
+  const equitySol = data?.equitySol ?? me?.paperBalanceSol ?? 0;
+  const paperCashSol = data?.paperBalanceSol ?? me?.paperBalanceSol ?? 0;
+  const sizeInput = me ? { limits: me.limits, equitySol, paperCashSol, heldCostSol: position?.remainingCostSol ?? 0, marketCapUsd, scoreBand } : null;
+  const allowance = sizeInput ? paperSizeAllowance(sizeInput) : null;
+  const capNote =
+    me && sizeInput ? sizeCapNote({ ...sizeInput, dailyLossLocked: me.dailyLossLocked, cooldownUntil: me.cooldownUntil }) : null;
+  /** The coin is at its limit. Live orders have their own limit. */
+  const full = mode === "paper" && allowance !== null && allowance.suggestedSol <= 0;
 
-  const allowance = useMemo(
-    () =>
-      me
-        ? paperSizeAllowance({
-            limits: me.limits,
-            paperCashSol: me.paperBalanceSol,
-            marketCapUsd,
-            scoreBand,
-          })
-        : null,
-    [me, marketCapUsd, scoreBand],
-  );
-  const capNote = me
-    ? sizeCapNote({
-        limits: me.limits,
-        paperCashSol: me.paperBalanceSol,
-        marketCapUsd,
-        scoreBand,
-        dailyLossLocked: me.dailyLossLocked,
-        cooldownUntil: me.cooldownUntil,
-      })
-    : null;
-
-  const suggestedSize = allowance && allowance.maxSol > 0 ? allowance.maxSol.toFixed(2) : "";
+  const suggestedSize = allowance && allowance.suggestedSol > 0 ? allowance.suggestedSol.toFixed(2) : "";
   const sizeSol = typedSize ?? suggestedSize;
 
   const thesisOk = thesis.trim().length >= tradingConfig.discipline.min_thesis_chars;
@@ -118,10 +88,12 @@ export function PaperBuyForm({
   useEffect(() => {
     sizeRef.current = size;
   }, [size]);
-  const ready = thesisOk && sellOk && size > 0 && !disabledReason;
+  const ready = thesisOk && sellOk && size > 0 && !disabledReason && !full;
   const liveReady = thesisOk && sellOk && size > 0 && size <= liveCap && !disabledReason;
   const gateHint = disabledReason
     ? disabledReason
+    : full
+      ? "You already hold the most this coin allows."
     : !thesisOk
       ? `Why you are buying needs at least ${tradingConfig.discipline.min_thesis_chars} characters.`
       : !sellOk
@@ -136,12 +108,6 @@ export function PaperBuyForm({
   if (shownQuoteFor !== quoteFor) {
     setShownQuoteFor(quoteFor);
     setLiveQuote(null);
-  }
-
-  const [closedPnlMint, setClosedPnlMint] = useState(mint);
-  if (closedPnlMint !== mint) {
-    setClosedPnlMint(mint);
-    setClosedPnl(null);
   }
 
   useEffect(() => {
@@ -171,7 +137,7 @@ export function PaperBuyForm({
     setError(null);
     setOk(null);
     try {
-      await api.paperBuy({
+      const fill = await api.paperBuy({
         mint,
         sizeSol: size,
         thesis: thesis.trim(),
@@ -180,12 +146,12 @@ export function PaperBuyForm({
         ladder: defaultLadder,
         fomoConfirmed: confirmed,
       });
-      setClosedPnl(null);
+      apply(fill);
+      setTypedSize(null);
       setOk("Paper buy filled at the live quote. Risk-reduced, not safe.");
-      notifyPaperFill();
-      await refresh();
+      void refresh();
     } catch (err) {
-      setError(err instanceof ApiError ? limitRefusal(err.detail, err.message) : "Buy failed");
+      setError(err instanceof ApiError ? (tradeFailureText(err.message, "buy") ?? limitRefusal(err.detail, err.message)) : "Buy failed");
     } finally {
       setBusy(false);
     }
@@ -218,44 +184,6 @@ export function PaperBuyForm({
     return btoa(binary);
   }
 
-  async function closePaper() {
-    if (!position || !mark || mark.unrealizedPnlSol === null) return;
-    const snapshot = {
-      pnlSol: mark.unrealizedPnlSol,
-      pnlPct: mark.unrealizedPct,
-      investedSol: position.remainingCostSol > 0 ? position.remainingCostSol : position.sizeSol,
-      ...holdUntilNow(position.openedAt),
-    };
-    setBusy(true);
-    setError(null);
-    setOk(null);
-    try {
-      await api.paperSell({ positionId: position.id, close: true });
-      setClosedPnl(snapshot);
-      setOk("Paper position closed.");
-      notifyPaperFill();
-      await refresh();
-    } catch (err) {
-      setError(err instanceof ApiError ? limitRefusal(err.detail, err.message) : "Close failed");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function downloadClosedPnl() {
-    if (!closedPnl) return;
-    downloadPnlCard({
-      symbol: symbol ?? shortAddress(mint),
-      mintShort: shortAddress(mint),
-      mode: "paper",
-      pnlSol: closedPnl.pnlSol,
-      pnlPct: closedPnl.pnlPct,
-      investedSol: closedPnl.investedSol,
-      holdMs: closedPnl.holdMs,
-      atIso: closedPnl.atIso,
-    });
-  }
-
   async function signLive() {
     if (!me || !liveQuote || !liveReady) return;
     if (!signTransaction) {
@@ -281,8 +209,8 @@ export function PaperBuyForm({
       });
       setLiveQuote(null);
       setOk(`Live buy confirmed · ${result.signature.slice(0, 8)}…`);
-      notifyPaperFill();
-      await refresh();
+      void load();
+      void refresh();
     } catch (err) {
       const message = err instanceof Error ? err.message : "Wallet rejected the swap";
       setError(
@@ -297,60 +225,9 @@ export function PaperBuyForm({
     }
   }
 
-  const pnlWash =
-    mark?.unrealizedPnlSol == null || !Number.isFinite(mark.unrealizedPnlSol) || mark.unrealizedPnlSol === 0
-      ? "bg-muted/60"
-      : mark.unrealizedPnlSol > 0
-        ? "bg-emerald-500/10 ring-1 ring-emerald-500/25"
-        : "bg-rose-500/10 ring-1 ring-rose-500/25";
-
-  const openTrade =
-    mode === "paper" && position && mark ? (
-      <div className={`rounded-lg p-3 ${pnlWash}`}>
-        <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Open paper trade</p>
-        <p className={`mt-1 font-mono text-2xl font-semibold leading-none ${pnlClass(mark.unrealizedPnlSol)}`}>
-          {mark.unrealizedPnlSol === null ? "—" : signedSolText(mark.unrealizedPnlSol)}
-        </p>
-        <p className={`mt-1 font-mono text-sm ${pnlClass(mark.unrealizedPct)}`}>{fmtPct(mark.unrealizedPct)}</p>
-        <p className="mt-2 font-mono text-[11px] text-muted-foreground">Entry {fmtPrice(position.entryPriceUsd)}</p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={busy || mark.unrealizedPnlSol === null}
-            onClick={() => void closePaper()}
-          >
-            {busy ? "Closing…" : "Close paper"}
-          </Button>
-        </div>
-      </div>
-    ) : null;
-
-  const closedTrade =
-    mode === "paper" && closedPnl ? (
-      <div
-        className={`rounded-lg p-3 ${
-          closedPnl.pnlSol > 0
-            ? "bg-emerald-500/10 ring-1 ring-emerald-500/25"
-            : closedPnl.pnlSol < 0
-              ? "bg-rose-500/10 ring-1 ring-rose-500/25"
-              : "bg-muted/60"
-        }`}
-      >
-        <p className="text-[11px] uppercase tracking-wide text-muted-foreground">Closed paper trade</p>
-        <p className={`mt-1 font-mono text-2xl font-semibold leading-none ${pnlClass(closedPnl.pnlSol)}`}>
-          {signedSolText(closedPnl.pnlSol)}
-        </p>
-        <p className={`mt-1 font-mono text-sm ${pnlClass(closedPnl.pnlPct)}`}>{fmtPct(closedPnl.pnlPct)}</p>
-        <p className="mt-2 font-mono text-[11px] text-muted-foreground">
-          Invested {closedPnl.investedSol.toFixed(3)} SOL · held {formatHoldDuration(closedPnl.holdMs)}
-        </p>
-        <Button type="button" size="sm" variant="outline" className="mt-3" onClick={downloadClosedPnl}>
-          Download PNL
-        </Button>
-      </div>
-    ) : null;
+  const openTrade = mode === "paper" && position ? <OpenPositionCard position={position} /> : null;
+  const closed = justClosed.find((row) => row.mint === mint);
+  const closedTrade = mode === "paper" && !position && closed ? <ClosedPositionCard position={closed} /> : null;
 
   return (
     <form
@@ -363,7 +240,7 @@ export function PaperBuyForm({
       <Card>
         <CardHeader className="flex-row items-center justify-between">
           <CardTitle>{mode === "live" ? "Live" : "Paper"} buy {symbol ?? ""}</CardTitle>
-          <span className="font-mono text-[11px] text-muted-foreground">{me ? `${me.paperBalanceSol.toFixed(3)} SOL virtual` : "Not signed in"}</span>
+          <span className="font-mono text-[11px] text-muted-foreground">{me ? `${paperCashSol.toFixed(3)} SOL virtual` : "Not signed in"}</span>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
       {tradeMode ? null : <ModeButtons mode={mode} onChange={setMode} />}

@@ -1,10 +1,10 @@
-import { eq } from "drizzle-orm";
 import { schema } from "@meme-guard/db";
 import { paperBuySchema } from "@meme-guard/shared-types";
-import { jsonError, jsonOk, withErrorBoundary } from "@/lib/api-response";
+import { jsonError, withErrorBoundary } from "@/lib/api-response";
 import { requireUser } from "@/lib/auth/user";
 import { getDb } from "@/lib/db";
 import { paperBuy } from "@/lib/trading/execute";
+import { fillReply } from "@/lib/trading/fill-reply";
 
 export const dynamic = "force-dynamic";
 
@@ -28,11 +28,5 @@ export const POST = withErrorBoundary("POST /api/trade/paper/buy", async (reques
     }
     return jsonError(result.status, result.error, "violations" in result ? result.violations : undefined);
   }
-  const [user] = await getDb().db.select().from(schema.users).where(eq(schema.users.id, auth.user.id)).limit(1);
-  return jsonOk({
-    positionId: result.positionId,
-    fill: result.fill,
-    paperBalanceSol: result.paperBalanceSol,
-    wallet: user?.walletAddress,
-  });
+  return fillReply(auth.user.id, result.positionId, result.paperBalanceSol);
 });

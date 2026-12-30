@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { createProviderClient, type ProviderClient } from "./client";
-import { fail, succeed, type ProviderDeps, type ProviderResult } from "./types";
+import { fail, succeed, WAITING_USER, type ProviderDeps, type ProviderResult } from "./types";
 
 /**
  * DexScreener public API. Docs: https://docs.dexscreener.com/api/reference
@@ -78,7 +78,7 @@ export interface DexScreenerProvider {
   getLatestBoosts(): Promise<ProviderResult<DexTokenRef[]>>;
   getTopBoosts(): Promise<ProviderResult<DexTokenRef[]>>;
   /** Pairs for up to 30 token addresses per upstream call; larger inputs are chunked. */
-  getTokens(chainId: string, tokenAddresses: string[], opts?: { ttlSeconds?: number }): Promise<ProviderResult<DexPair[]>>;
+  getTokens(chainId: string, tokenAddresses: string[], opts?: { ttlSeconds?: number; waitingUser?: boolean }): Promise<ProviderResult<DexPair[]>>;
   getTokenPairs(chainId: string, tokenAddress: string): Promise<ProviderResult<DexPair[]>>;
   search(query: string): Promise<ProviderResult<DexPair[]>>;
 }
@@ -136,6 +136,7 @@ export function createDexScreener(deps: ProviderDeps, client?: ProviderClient): 
           schema: pairsArraySchema,
           bucket: "dexscreener:market",
           cache: { parts: ["tokens", chainId, batch.join(","), ttlSeconds], ttlSeconds },
+          ...(opts?.waitingUser ? WAITING_USER : {}),
         }),
       );
 

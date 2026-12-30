@@ -1,12 +1,11 @@
-import { asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { schema } from "@meme-guard/db";
-import { applyRegimeToLimits, inventoryFromFills, markPosition, resolveLimits, tradingConfig, type FillLeg } from "@meme-guard/trading";
+import { applyRegimeToLimits, inventoryFromFills, markPosition, resolveLimits, sellingCostSol, tradingConfig, type FillLeg } from "@meme-guard/trading";
 import { latestRegime } from "@/lib/regime";
 import { exitPlanSchema, type ExitPlan, type PortfolioResponse, type PositionDto } from "@meme-guard/shared-types";
 import { getDb } from "@/lib/db";
 import { lockStatus, num, type UserSettings } from "@/lib/auth/user";
-import { fillPriceUsd } from "./chart-marks";
-import { asNumber, equityFor, solUsdPrice } from "./execute";
+import { asNumber, equityOf, openPaperPositions, solUsdPrice, tradeSol } from "./execute";
 
 function planOf(raw: unknown): ExitPlan {
   const parsed = exitPlanSchema.safeParse(raw);
@@ -19,12 +18,26 @@ function planOf(raw: unknown): ExitPlan {
   };
 }
 
-export async function loadPortfolio(user: typeof schema.users.$inferSelect, settings: UserSettings): Promise<PortfolioResponse> {
+type TradeRow = Pick<typeof schema.trades.$inferSelect, "positionId" | "side" | "price" | "amount" | "priceUsd" | "marketPriceUsd" | "solAmount" | "ts">;
+
+/** Token-weighted market price at the buys, or null when any buy was saved without one. */
+function marketEntry(buys: TradeRow[]): number | null {
+  let tokens = 0;
+  let value = 0;
+  for (const buy of buys) {
+    const price = asNumber(buy.marketPriceUsd);
+    // Without the paid price, entry_price is itself the market price, so there is nothing to compare.
+    if (price === null || buy.priceUsd === null) return null;
+    tokens += num(buy.amount);
+    value += num(buy.amount) * price;
+  }
+  return tokens > 0 ? value / tokens : null;
+}
+
+/** All positions of a user, or only one of them. */
+async function loadPositions(userId: string, solUsd: number | null, positionId?: string): Promise<PositionDto[]> {
   const { db } = getDb();
-  const solUsd = await solUsdPrice();
-  const paper = num(user.paperBalanceSol);
-  const equity = await equityFor(user.id, paper, solUsd);
-  const locks = lockStatus(settings, equity);
+  const mine = positionId ? and(eq(schema.positions.userId, userId), eq(schema.positions.id, positionId)) : eq(schema.positions.userId, userId);
   const rows = await db
     .select({
       position: schema.positions,
@@ -35,75 +48,58 @@ export async function loadPortfolio(user: typeof schema.users.$inferSelect, sett
     })
     .from(schema.positions)
     .innerJoin(schema.tokens, eq(schema.tokens.mint, schema.positions.mint))
-    .where(eq(schema.positions.userId, user.id))
+    .where(mine)
     .orderBy(desc(schema.positions.openedAt));
+  if (rows.length === 0) return [];
 
-  const latestReports = await db
-    .select({ mint: schema.riskReports.mint, scoreBreakdown: schema.riskReports.scoreBreakdown, ts: schema.riskReports.ts })
-    .from(schema.riskReports)
-    .orderBy(desc(schema.riskReports.ts));
-  const bandByMint = new Map<string, PositionDto["scoreBand"]>();
-  for (const r of latestReports) {
-    if (bandByMint.has(r.mint)) continue;
-    const band = (r.scoreBreakdown as { band?: PositionDto["scoreBand"] }).band ?? null;
-    bandByMint.set(r.mint, band);
-  }
-
-  const positionIds = rows.map((row) => row.position.id);
-  const lastSell = new Map<string, { priceSol: number; at: string }>();
-  const fillsByPosition = new Map<string, FillLeg[]>();
-  if (positionIds.length > 0) {
+  const mints = [...new Set(rows.map((row) => row.position.mint))];
+  const [bands, tradeRows] = await Promise.all([
+    // One index lookup per coin. Reading every report took seconds and grew with each risk check.
+    db.execute<{ mint: string; band: PositionDto["scoreBand"] }>(sql`
+      select m.mint, latest.band
+      from unnest(array[${sql.join(mints.map((mint) => sql`${mint}`), sql`, `)}]::text[]) as m(mint)
+      cross join lateral (
+        select r.score_breakdown->>'band' as band from risk_reports r where r.mint = m.mint order by r.ts desc limit 1
+      ) latest
+    `),
     // Ascending ts so inventoryFromFills sees buys before later sells.
-    const tradeRows = await db
+    db
       .select({
         positionId: schema.trades.positionId,
         side: schema.trades.side,
         price: schema.trades.price,
         amount: schema.trades.amount,
+        priceUsd: schema.trades.priceUsd,
+        marketPriceUsd: schema.trades.marketPriceUsd,
+        solAmount: schema.trades.solAmount,
         ts: schema.trades.ts,
       })
       .from(schema.trades)
-      .where(inArray(schema.trades.positionId, positionIds))
-      .orderBy(asc(schema.trades.ts));
-    for (const trade of tradeRows) {
-      const priceSol = num(trade.price);
-      const tokens = num(trade.amount);
-      if (!(priceSol > 0) || !(tokens > 0)) continue;
-      const leg: FillLeg = { side: trade.side, sol: priceSol * tokens, tokens };
-      const list = fillsByPosition.get(trade.positionId) ?? [];
-      list.push(leg);
-      fillsByPosition.set(trade.positionId, list);
-      if (trade.side === "sell") {
-        lastSell.set(trade.positionId, { priceSol, at: trade.ts.toISOString() });
-      }
-    }
+      .where(inArray(schema.trades.positionId, rows.map((row) => row.position.id)))
+      .orderBy(asc(schema.trades.ts)),
+  ]);
+  const bandByMint = new Map([...bands].map((row) => [row.mint, row.band]));
+  const tradesByPosition = new Map<string, TradeRow[]>();
+  for (const trade of tradeRows) {
+    if (!(num(trade.price) > 0) || !(num(trade.amount) > 0)) continue;
+    tradesByPosition.set(trade.positionId, [...(tradesByPosition.get(trade.positionId) ?? []), trade]);
   }
 
-  const items: PositionDto[] = rows.map(({ position: p, symbol, name, imageUrl, priceUsd }) => {
+  return rows.map(({ position: p, symbol, name, imageUrl, priceUsd }) => {
     const remainingTokens = num(p.remainingTokens);
     const remainingCost = num(p.remainingCostSol);
     const px = asNumber(priceUsd);
     const markSol = px !== null && solUsd && solUsd > 0 ? px / solUsd : null;
-    const fills = fillsByPosition.get(p.id) ?? [];
-    const fromFills = fills.length > 0 ? inventoryFromFills(fills) : null;
-    const realizedFromFills = fromFills?.realizedPnlSol ?? 0;
-    const pnl =
-      markSol !== null ? markPosition(remainingTokens, remainingCost, markSol, realizedFromFills) : null;
+    const trades = tradesByPosition.get(p.id) ?? [];
+    const buys = trades.filter((t) => t.side === "buy");
+    const sells = trades.filter((t) => t.side === "sell");
+    const legs: FillLeg[] = trades.map((t) => ({ side: t.side, sol: tradeSol(t), tokens: num(t.amount) }));
+    const realizedPnlSol = legs.length > 0 ? inventoryFromFills(legs).realizedPnlSol : null;
+    const pnl = markSol !== null ? markPosition(remainingTokens, remainingCost, markSol, realizedPnlSol ?? 0) : null;
     const plan = planOf(p.exitPlan);
     const entryUsd = num(p.entryPrice);
-    const sell = lastSell.get(p.id) ?? null;
-    const stopHit = p.status === "open" && plan.stopPriceUsd !== null && px !== null && px <= plan.stopPriceUsd;
-    const ladderHits = plan.ladder
-      .filter((step) => p.status === "open" && px !== null && entryUsd > 0 && px >= entryUsd * step.multiple)
-      .map((step) => step.multiple);
-    const recheck =
-      p.status === "open" &&
-      !plan.recheckAckedAt &&
-      pnl !== null &&
-      pnl.unrealizedPct !== null &&
-      pnl.unrealizedPct >= tradingConfig.discipline.recheck_unrealized_pct;
-    const realizedPnlSol =
-      p.status === "closed" ? (fromFills ? fromFills.realizedPnlSol : null) : pnl?.realizedPnlSol ?? null;
+    const lastSell = sells.at(-1) ?? null;
+    const isOpen = p.status === "open";
     return {
       id: p.id,
       mint: p.mint,
@@ -115,34 +111,56 @@ export async function loadPortfolio(user: typeof schema.users.$inferSelect, sett
       thesis: p.thesis,
       exitPlan: plan,
       entryPriceUsd: entryUsd,
-      exitPriceUsd: sell ? fillPriceUsd(sell.priceSol, solUsd) : null,
-      exitAt: sell?.at ?? null,
+      entryMarketPriceUsd: marketEntry(buys),
+      exitPriceUsd: lastSell ? asNumber(lastSell.priceUsd) : null,
+      exitAt: lastSell?.ts.toISOString() ?? null,
       sizeSol: num(p.sizeSol),
+      boughtTokens: buys.reduce((sum, t) => sum + num(t.amount), 0),
       remainingTokens,
       remainingCostSol: remainingCost,
       markPriceUsd: px,
       markValueSol: pnl?.markValueSol ?? null,
-      unrealizedPnlSol: p.status === "open" ? (pnl?.unrealizedPnlSol ?? null) : null,
-      unrealizedPct: p.status === "open" ? (pnl?.unrealizedPct ?? null) : null,
+      unrealizedPnlSol: isOpen ? (pnl?.unrealizedPnlSol ?? null) : null,
+      unrealizedPct: isOpen ? (pnl?.unrealizedPct ?? null) : null,
       realizedPnlSol,
+      sellingCostSol: sellingCostSol(
+        sells.map((t) => ({ sol: tradeSol(t), priceUsd: asNumber(t.priceUsd), marketPriceUsd: asNumber(t.marketPriceUsd) })),
+      ),
       scoreBand: bandByMint.get(p.mint) ?? null,
-      stopHit,
-      ladderHits,
-      recheck,
+      stopHit: isOpen && plan.stopPriceUsd !== null && px !== null && px <= plan.stopPriceUsd,
+      ladderHits: plan.ladder.filter((step) => isOpen && px !== null && entryUsd > 0 && px >= entryUsd * step.multiple).map((step) => step.multiple),
+      recheck:
+        isOpen &&
+        !plan.recheckAckedAt &&
+        pnl !== null &&
+        pnl.unrealizedPct !== null &&
+        pnl.unrealizedPct >= tradingConfig.discipline.recheck_unrealized_pct,
       openedAt: p.openedAt.toISOString(),
       closedAt: p.closedAt ? p.closedAt.toISOString() : null,
     };
   });
+}
 
+/** One position as it is right now, for the reply to a buy or sell. */
+export async function loadPosition(userId: string, positionId: string): Promise<PositionDto | null> {
+  const [position] = await loadPositions(userId, await solUsdPrice(), positionId);
+  return position ?? null;
+}
+
+export async function loadPortfolio(user: typeof schema.users.$inferSelect, settings: UserSettings): Promise<PortfolioResponse> {
+  const solUsd = await solUsdPrice();
+  const [items, openPaper, regime] = await Promise.all([loadPositions(user.id, solUsd), openPaperPositions(user.id), latestRegime()]);
+  const paper = num(user.paperBalanceSol);
+  const equity = equityOf(openPaper, paper, solUsd);
+  const locks = lockStatus(settings, equity);
   const open = items.filter((i) => i.status === "open");
-  const exposureSol = open.reduce((s, i) => s + (i.markValueSol ?? i.remainingCostSol), 0);
   return {
     paperBalanceSol: paper,
     equitySol: equity,
-    exposureSol,
+    exposureSol: open.reduce((s, i) => s + (i.markValueSol ?? i.remainingCostSol), 0),
     dailyLossLocked: locks.dailyLossLocked,
     cooldownUntil: locks.cooldownUntil,
-    limits: applyRegimeToLimits(resolveLimits(settings.limits), await latestRegime()),
+    limits: applyRegimeToLimits(resolveLimits(settings.limits), regime),
     open,
     closed: items.filter((i) => i.status === "closed"),
   };

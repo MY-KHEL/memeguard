@@ -1,18 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { VersionedTransaction } from "@solana/web3.js";
-import type { PortfolioResponse } from "@meme-guard/shared-types";
 import { api, ApiError } from "@/lib/api-client";
 import { useSession } from "@/components/wallet/session-provider";
 import { useLive, useWatchMintsStable } from "@/lib/live";
-import { fmtPct, fmtPrice, fmtUsd, shortAddress } from "@/lib/format";
-import { notifyPaperFill } from "@/lib/paper-position";
+import { fmtPct, fmtPrice, shortAddress } from "@/lib/format";
+import { usePortfolio } from "@/lib/paper-position";
 import { liveMark, pnlClass } from "@/lib/trading/live-mark";
-import { downloadPnlCard, signedSolText } from "@/lib/trading/pnl-card";
+import { signedSolText } from "@/lib/trading/pnl-card";
 import { realizedReturnPct } from "@/lib/trading/realized-pct";
+import { resultBreakdown } from "@/lib/trading/trade-result";
+import { downloadPositionPnl, EntryLine, PartialLine } from "@/components/trade/position-card";
+import { SellControls } from "@/components/trade/sell-controls";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
@@ -28,28 +30,16 @@ function bytesToBase64(bytes: Uint8Array): string {
 export function PortfolioClient() {
   const { me } = useSession();
   const { signTransaction } = useWallet();
-  const { positionRev, ticks } = useLive();
-  const [data, setData] = useState<PortfolioResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { ticks } = useLive();
+  const { data, error, load } = usePortfolio();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [exitBusy, setExitBusy] = useState(false);
   const [actionNote, setActionNote] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!me) return;
-    void api
-      .portfolio()
-      .then((p) => {
-        setData(p);
-        setError(null);
-      })
-      .catch((err: unknown) => setError(err instanceof ApiError ? err.message : "Could not load portfolio"));
-  }, [me, positionRev]);
-
   useWatchMintsStable(data?.open.map((p) => p.mint) ?? []);
 
   if (!me) return <p className="text-sm text-muted-foreground">Sign in to see paper positions. No seed phrase is ever requested.</p>;
-  if (error) return <p className="text-sm text-red-600">{error}</p>;
+  if (error && !data) return <p className="text-sm text-red-600">{error}</p>;
   if (!data) return <p className="text-sm text-muted-foreground">Loading portfolio…</p>;
 
   const liveEquity =
@@ -80,8 +70,7 @@ export function PortfolioClient() {
         requestId: order.requestId,
         signedTransaction: bytesToBase64(signed.serialize()),
       });
-      notifyPaperFill();
-      setData(await api.portfolio());
+      await load();
       setActionNote("Live close confirmed.");
     } catch (err) {
       setActionNote(err instanceof ApiError ? err.message : err instanceof Error ? err.message : "Live close failed");
@@ -111,8 +100,7 @@ export function PortfolioClient() {
         });
         closed += 1;
       }
-      notifyPaperFill();
-      setData(await api.portfolio());
+      await load();
       const skipNote = batch.skipped.length ? ` · ${batch.skipped.length} skipped` : "";
       setActionNote(`Exit all: ${closed} confirmed${skipNote}. Slippage ${batch.slippageBps / 100}%.`);
     } catch (err) {
@@ -167,13 +155,17 @@ export function PortfolioClient() {
                       </Link>
                       <span className="font-mono text-xs">
                         <span className="text-muted-foreground">
-                          {p.mode === "live" ? "Live · " : "Paper · "}mark {fmtUsd(marked.priceUsd)} ·{" "}
+                          {p.mode === "live" ? "Live · " : "Paper · "}now {fmtPrice(marked.priceUsd)} ·{" "}
                         </span>
                         <span className={pnlClass(marked.unrealizedPnlSol)}>
                           uPnL {pnlText} SOL ({fmtPct(marked.unrealizedPct)})
                         </span>
                       </span>
                     </div>
+                    <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+                      <EntryLine position={p} /> · profit shown before selling costs
+                    </p>
+                    <PartialLine position={p} />
                     <p className="mt-1 text-xs text-muted-foreground">Thesis: {p.thesis}</p>
                     {p.stopHit ? (
                       <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">
@@ -189,32 +181,14 @@ export function PortfolioClient() {
                         <button
                           type="button"
                           className="ml-2 underline"
-                          onClick={() => void api.ackRecheck(p.id).then(() => api.portfolio().then(setData))}
+                          onClick={() => void api.ackRecheck(p.id).then(load)}
                         >
                           Acknowledged
                         </button>
                       </div>
                     ) : null}
                     {p.mode === "paper" ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="mt-2"
-                        disabled={busyId === p.id}
-                        onClick={() => {
-                          setBusyId(p.id);
-                          void api
-                            .paperSell({ positionId: p.id, close: true })
-                            .then(() => {
-                              notifyPaperFill();
-                              return api.portfolio().then(setData);
-                            })
-                            .finally(() => setBusyId(null));
-                        }}
-                      >
-                        {busyId === p.id ? "Selling…" : "Close paper"}
-                      </Button>
+                      <SellControls position={p} />
                     ) : (
                       <Button
                         type="button"
@@ -257,32 +231,18 @@ export function PortfolioClient() {
                         </span>
                       </div>
                       <p className="mt-1 font-mono text-[11px] text-muted-foreground">
-                        Entry {fmtPrice(p.entryPriceUsd)}
-                        {p.exitPriceUsd !== null ? ` · Exit ${fmtPrice(p.exitPriceUsd)}` : ""}
+                        <EntryLine position={p} />
+                        {p.exitPriceUsd !== null ? ` · sold at ${fmtPrice(p.exitPriceUsd)}` : ""}
                         {p.mode === "paper" ? " · Paper" : " · Live"}
                       </p>
+                      {resultBreakdown(p) ? <p className="mt-1 text-[11px] text-muted-foreground">{resultBreakdown(p)}</p> : null}
                       {realized !== null ? (
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
                           className="mt-2"
-                          onClick={() => {
-                            const openedMs = new Date(p.openedAt).getTime();
-                            const closedMs = p.closedAt ? new Date(p.closedAt).getTime() : Date.now();
-                            const holdMs =
-                              Number.isFinite(openedMs) && Number.isFinite(closedMs) ? Math.max(0, closedMs - openedMs) : 0;
-                            downloadPnlCard({
-                              symbol: p.symbol ?? shortAddress(p.mint),
-                              mintShort: shortAddress(p.mint),
-                              mode: p.mode,
-                              pnlSol: realized,
-                              pnlPct: realizedPct,
-                              investedSol,
-                              holdMs,
-                              atIso: p.closedAt,
-                            });
-                          }}
+                          onClick={() => downloadPositionPnl(p)}
                         >
                           Download PNL
                         </Button>

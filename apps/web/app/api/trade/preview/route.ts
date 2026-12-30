@@ -1,5 +1,5 @@
 import { paperPreviewSchema, quotePreviewSchema } from "@meme-guard/shared-types";
-import { priceImpactRefusal, tradingConfig } from "@meme-guard/trading";
+import { priceImpactRefusal, tokensForPct, tradingConfig } from "@meme-guard/trading";
 import { jsonError, jsonOk, withErrorBoundary } from "@/lib/api-response";
 import { requireUser } from "@/lib/auth/user";
 import { asNumber, buildLimitCheck, latestRisk, quoteBuy, quoteSell, reportTradable, tokenMarket, loadDecimals } from "@/lib/trading/execute";
@@ -20,8 +20,11 @@ export const POST = withErrorBoundary("POST /api/trade/preview", async (request:
   if (side === "buy") {
     const sizeSol = parsed.data.sizeSol;
     if (!sizeSol) return jsonError(400, "sizeSol required");
-    const report = reportTradable(await latestRisk(mint));
-    const token = await tokenMarket(mint);
+    const pendingQuote = quoteBuy(mint, sizeSol);
+    const pendingDecimals = loadDecimals(mint);
+    for (const pending of [pendingQuote, pendingDecimals]) pending.catch(() => undefined);
+    const [risk, token] = await Promise.all([latestRisk(mint), tokenMarket(mint)]);
+    const report = reportTradable(risk);
     const limits = token
       ? await buildLimitCheck({
           user: auth.user,
@@ -36,11 +39,11 @@ export const POST = withErrorBoundary("POST /api/trade/preview", async (request:
           sellReason: "preview-sell-placeholder",
         })
       : null;
-    const quote = await quoteBuy(mint, sizeSol);
+    const quote = await pendingQuote;
     const maxImpact = tradingConfig.quote.max_price_impact_pct;
     const impactRefusal = quote.ok && quote.data.quoted ? priceImpactRefusal(quote.data.priceImpactPct, maxImpact) : null;
     const out = quote.ok && quote.data.quoted && quote.data.outAmountLamports ? Number(quote.data.outAmountLamports) : null;
-    const decimals = out !== null ? await loadDecimals(mint) : null;
+    const decimals = out !== null ? await pendingDecimals : null;
     const tokens = out !== null && decimals !== null ? out / 10 ** decimals : null;
     return jsonOk(
       quotePreviewSchema.parse({
@@ -67,10 +70,20 @@ export const POST = withErrorBoundary("POST /api/trade/preview", async (request:
   const [pos] = await db
     .select()
     .from(schema.positions)
-    .where(and(eq(schema.positions.userId, auth.user.id), eq(schema.positions.mint, mint), eq(schema.positions.status, "open")))
+    .where(
+      and(
+        eq(schema.positions.userId, auth.user.id),
+        eq(schema.positions.mint, mint),
+        eq(schema.positions.status, "open"),
+        eq(schema.positions.mode, "paper"),
+        parsed.data.positionId ? eq(schema.positions.id, parsed.data.positionId) : undefined,
+      ),
+    )
     .limit(1);
   if (!pos) return jsonError(404, "no open position");
-  const tokenAmount = parsed.data.tokenAmount ?? num(pos.remainingTokens);
+  const held = num(pos.remainingTokens);
+  const tokenAmount = parsed.data.sellPct !== undefined ? tokensForPct(held, parsed.data.sellPct, pos.tokenDecimals) : (parsed.data.tokenAmount ?? held);
+  if (!(tokenAmount > 0) || tokenAmount > held) return jsonError(400, "invalid amount");
   const quote = await quoteSell(mint, tokenAmount, pos.tokenDecimals);
   const solOut = quote.ok && quote.data.quoted && quote.data.outAmountLamports ? Number(quote.data.outAmountLamports) / 1_000_000_000 : null;
   return jsonOk(

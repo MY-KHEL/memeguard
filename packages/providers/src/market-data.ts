@@ -33,6 +33,9 @@ export interface MarketDataFacade {
   getHolders(mint: string, supplyUi: number | null, limit?: number): Promise<ProviderResult<Holder[]>>;
 }
 
+/** History requests end on the next 30-second mark, so repeats inside that window share one cached call. */
+const CANDLE_WINDOW_SECONDS = 30;
+
 export function createMarketData(p: {
   birdeye: BirdeyeProvider;
   geckoterminal: GeckoTerminalProvider;
@@ -44,7 +47,7 @@ export function createMarketData(p: {
   return {
     async getCandles(token, timeframe, limit = 300) {
       if (p.birdeye.isConfigured()) {
-        const toUnix = Math.floor(now() / 1000);
+        const toUnix = Math.ceil(now() / 1000 / CANDLE_WINDOW_SECONDS) * CANDLE_WINDOW_SECONDS;
         const fromUnix = toUnix - TIMEFRAME_SECONDS[timeframe] * limit;
         const be = await p.birdeye.getOhlcv(token.mint, timeframe, fromUnix, toUnix);
         if (!be.ok) {

@@ -57,6 +57,13 @@
       "when": 1798410887460,
       "tag": "0007_lush_moondragon",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798630254323,
+      "tag": "0008_trade_prices",
+      "breakpoints": true
     }
   ]
 }

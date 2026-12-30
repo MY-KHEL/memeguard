@@ -12,6 +12,8 @@ import {
   meResponseSchema,
   quotePreviewSchema,
   portfolioResponseSchema,
+  paperFillResponseSchema,
+  type PaperFillResponse,
   journalResponseSchema,
   type AppHealth,
   type CandleTimeframe,
@@ -66,12 +68,13 @@ async function request<T extends z.ZodTypeAny>(path: string, schema: T, init?: R
   } catch {
     throw new ApiError(res.status, `Invalid JSON from ${path}`);
   }
-  if (!res.ok && res.status !== 503) {
+  const parsed = schema.safeParse(body);
+  // Some 503 replies (health, candles) are normal answers in the expected shape. Any other one is an error.
+  if (!res.ok && !(res.status === 503 && parsed.success)) {
     const record = typeof body === "object" && body !== null ? (body as { error?: unknown; detail?: unknown }) : null;
     const message = record && "error" in record ? String(record.error) : res.statusText;
     throw new ApiError(res.status, message || `Request to ${path} failed`, record?.detail);
   }
-  const parsed = schema.safeParse(body);
   if (!parsed.success) {
     throw new ApiError(res.status, `Unexpected response shape from ${path}`);
   }
@@ -140,7 +143,7 @@ export const api = {
   authDev: (): Promise<{ userId: string; wallet: string }> =>
     request("/api/auth/dev", z.object({ userId: z.string(), wallet: z.string() }), { method: "POST" }),
   logout: (): Promise<{ ok: boolean }> => request("/api/auth/logout", z.object({ ok: z.boolean() }), { method: "POST" }),
-  tradePreview: (body: { mint: string; side: "buy" | "sell"; sizeSol?: number; tokenAmount?: number; fomoConfirmed?: boolean }): Promise<QuotePreview> =>
+  tradePreview: (body: { mint: string; side: "buy" | "sell"; sizeSol?: number; positionId?: string; sellPct?: number; fomoConfirmed?: boolean }): Promise<QuotePreview> =>
     request("/api/trade/preview", quotePreviewSchema, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
   liveOrder: (body: {
     mint: string;
@@ -241,10 +244,10 @@ export const api = {
       }),
       { method: "POST" },
     ),
-  paperBuy: (body: PaperBuyInput): Promise<{ positionId: string }> =>
-    request("/api/trade/paper/buy", z.object({ positionId: z.string() }), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-  paperSell: (body: PaperSellInput): Promise<{ closed: boolean }> =>
-    request("/api/trade/paper/sell", z.object({ closed: z.boolean() }), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+  paperBuy: (body: PaperBuyInput): Promise<PaperFillResponse> =>
+    request("/api/trade/paper/buy", paperFillResponseSchema, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+  paperSell: (body: PaperSellInput): Promise<PaperFillResponse> =>
+    request("/api/trade/paper/sell", paperFillResponseSchema, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
   portfolio: (): Promise<PortfolioResponse> => request("/api/portfolio", portfolioResponseSchema),
   journal: (): Promise<{ items: Array<{ id: string; positionId: string | null; mint: string | null; symbol: string | null; thesis: string; outcomeNotes: string | null; mistakeTag: string | null; createdAt: string }> }> =>
     request("/api/journal", journalResponseSchema),

@@ -7,6 +7,7 @@ import { CANDLE_TIMEFRAMES, type CandleTimeframe, type CandlesResponse } from "@
 import { api, ApiError } from "@/lib/api-client";
 import { fmtPrice } from "@/lib/format";
 import { useLive, useWatchMintsStable } from "@/lib/live";
+import { activeCandle } from "@/lib/live-price";
 import { usePaperChartMarks } from "@/lib/paper-position";
 import { ProviderNotice } from "./provider-notice";
 
@@ -15,9 +16,10 @@ const CandleChart = dynamic(() => import("./candle-chart"), {
   loading: () => <div className="h-[480px] animate-pulse rounded bg-black/5 dark:bg-white/5" />,
 });
 
-const REFRESH_MS = 30_000;
+/** Full history. The last candle moves with the live price in between. */
+const REFRESH_MS = 60_000;
 
-type State = { kind: "loading" } | { kind: "ready"; res: CandlesResponse } | { kind: "error"; message: string };
+type State = { kind: "loading" } | { kind: "ready"; tf: CandleTimeframe; res: CandlesResponse } | { kind: "error"; message: string };
 
 type LiveValues = ReturnType<typeof useLive>;
 
@@ -28,15 +30,15 @@ function paintLive(
   live: LiveValues["ticks"][string] | undefined,
 ): CandlesResponse {
   if (!res.ok) return res;
-  if (res.source === "birdeye") {
-    if (!bar || bar.timeframe !== tf) return res;
+  const active = activeCandle(bar?.timeframe === tf ? bar : null, live);
+  if (res.source === "birdeye" && active) {
     const data = applyLiveCandle(res.data, {
-      time: bar.time,
-      open: bar.open,
-      high: bar.high,
-      low: bar.low,
-      close: bar.close,
-      volume: bar.volume,
+      time: active.time,
+      open: active.open,
+      high: active.high,
+      low: active.low,
+      close: active.close,
+      volume: active.volume,
     });
     return data === res.data ? res : { ...res, data };
   }
@@ -76,7 +78,7 @@ export function CandlesPanel({ mint }: { mint: string }) {
     api
       .candles(mint, tf, { signal: controller.signal })
       .then((res) => {
-        if (!controller.signal.aborted) setState({ kind: "ready", res: paintLive(res, tf, barRef.current, liveRef.current) });
+        if (!controller.signal.aborted) setState({ kind: "ready", tf, res: paintLive(res, tf, barRef.current, liveRef.current) });
       })
       .catch((err: unknown) => {
         if (!controller.signal.aborted) setState({ kind: "error", message: err instanceof ApiError ? err.message : "Could not load candles" });
@@ -103,8 +105,8 @@ export function CandlesPanel({ mint }: { mint: string }) {
   if (painted.bar !== bar || painted.live !== live) {
     setPainted({ bar, live });
     if (state.kind === "ready") {
-      const res = paintLive(state.res, tf, bar, live);
-      if (res !== state.res) setState({ kind: "ready", res });
+      const res = paintLive(state.res, state.tf, bar, live);
+      if (res !== state.res) setState({ ...state, res });
     }
   }
 
@@ -142,10 +144,10 @@ export function CandlesPanel({ mint }: { mint: string }) {
         <ProviderNotice title="No candles yet" detail={`${state.res.source} has no ${tf} history for this pair yet. Try a smaller timeframe or check back shortly.`} />
       ) : (
         <>
-          <CandleChart candles={state.res.data} secondsVisible={tf === "1m"} entry={entry} exit={exit} />
+          <CandleChart candles={state.res.data} view={`${mint}:${state.tf}`} secondsVisible={state.tf === "1m"} entry={entry} exit={exit} />
           <p className="mt-2 text-right font-mono text-[11px] text-muted-foreground">
-            {entry ? `Entry ${fmtPrice(entry.priceUsd)} · ` : ""}
-            {exit ? `Exit ${fmtPrice(exit.priceUsd)} · ` : ""}
+            {entry ? `You paid ${fmtPrice(entry.priceUsd)} · ` : ""}
+            {exit ? `Sold at ${fmtPrice(exit.priceUsd)} · ` : ""}
             {state.res.data.length} candles · {state.res.source}
             {state.res.fromCache ? " · cached" : ""} · {new Date(state.res.fetchedAt).toLocaleTimeString()}
           </p>

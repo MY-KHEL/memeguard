@@ -106,6 +106,9 @@ export const paperPreviewSchema = z.object({
   side: z.enum(["buy", "sell"]),
   sizeSol: z.number().positive().optional(),
   tokenAmount: z.number().positive().optional(),
+  /** Sell previews: which paper position, and the whole percent of it to sell. */
+  positionId: z.string().uuid().optional(),
+  sellPct: z.number().int().min(1).max(100).optional(),
   fomoConfirmed: z.boolean().optional(),
 });
 
@@ -129,13 +132,15 @@ export type LiveBuyInput = z.infer<typeof liveBuySchema>;
 
 export const paperSellSchema = z.object({
   positionId: z.string().uuid(),
+  /** Whole percent of what is left. The server works out the token amount. */
+  sellPct: z.number().int().min(1).max(100).optional(),
   tokenAmount: z.number().positive().optional(),
   close: z.boolean().optional(),
 });
 export type PaperSellInput = z.infer<typeof paperSellSchema>;
 
 /** Signed Jupiter sell. Same gates as live buy; recorded only after Jupiter Success. */
-export const liveSellSchema = paperSellSchema.extend({
+export const liveSellSchema = paperSellSchema.omit({ sellPct: true }).extend({
   requestId: z.string().min(1),
   signedTransaction: z.string().min(1),
 });
@@ -189,10 +194,15 @@ export const positionDtoSchema = z.object({
   status: z.enum(["open", "closed"]),
   thesis: z.string(),
   exitPlan: exitPlanSchema,
+  /** Average price paid. For trades without saved prices this is the market price at entry. */
   entryPriceUsd: z.number(),
+  /** Average market price at the buys. Null when it was not saved. */
+  entryMarketPriceUsd: z.number().nullable(),
   exitPriceUsd: z.number().nullable(),
   exitAt: iso.nullable(),
   sizeSol: z.number(),
+  /** Tokens bought in total, before any sale. */
+  boughtTokens: z.number(),
   remainingTokens: z.number(),
   remainingCostSol: z.number(),
   markPriceUsd: z.number().nullable(),
@@ -200,6 +210,8 @@ export const positionDtoSchema = z.object({
   unrealizedPnlSol: z.number().nullable(),
   unrealizedPct: z.number().nullable(),
   realizedPnlSol: z.number().nullable(),
+  /** SOL lost to price impact and fees on the sales so far. Null when unknown or nothing is sold. */
+  sellingCostSol: z.number().nullable(),
   scoreBand: scoreBandSchema.nullable(),
   stopHit: z.boolean(),
   ladderHits: z.array(z.number()),
@@ -208,6 +220,14 @@ export const positionDtoSchema = z.object({
   closedAt: iso.nullable(),
 });
 export type PositionDto = z.infer<typeof positionDtoSchema>;
+
+/** Reply to a paper buy or sell: the position after the fill, so the page can show it at once. */
+export const paperFillResponseSchema = z.object({
+  position: positionDtoSchema,
+  paperBalanceSol: z.number(),
+  closed: z.boolean(),
+});
+export type PaperFillResponse = z.infer<typeof paperFillResponseSchema>;
 
 export const portfolioResponseSchema = z.object({
   paperBalanceSol: z.number(),

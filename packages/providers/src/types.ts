@@ -26,6 +26,9 @@ export type ProviderName =
   | "mindshare"
   | "x";
 
+/** Limits for a call a person is waiting on: about 8 seconds at worst, then a clear failure. */
+export const WAITING_USER = { timeoutMs: 4_000, retries: 1 } as const;
+
 export function fail<T = never>(
   source: ProviderName,
   reason: ProviderFailureReason,

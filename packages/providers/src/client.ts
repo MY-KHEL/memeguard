@@ -29,6 +29,8 @@ export interface RequestOptions<T> {
   bucketLimitPerMinute?: number;
   /** Overrides the provider client's default timeout for this request. */
   timeoutMs?: number;
+  /** Retries after the first try. Default 2. */
+  retries?: number;
   notFoundStatuses?: number[];
   /** Provider credits this call costs, for the daily usage counter. Defaults to 1. */
   credits?: number;
@@ -92,6 +94,7 @@ export function createProviderClient(config: ProviderClientConfig, deps: Provide
         headers: { ...config.defaultHeaders, ...opts.headers },
         body: opts.body,
         timeoutMs: opts.timeoutMs ?? config.timeoutMs,
+        retries: opts.retries,
         fetchImpl: deps.fetchImpl,
         notFoundStatuses: opts.notFoundStatuses,
       });

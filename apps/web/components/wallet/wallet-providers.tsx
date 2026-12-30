@@ -6,6 +6,7 @@ import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare";
 import { LiveProvider } from "@/lib/live";
+import { PortfolioProvider } from "@/lib/paper-position";
 import { SessionProvider } from "./session-provider";
 
 import "@solana/wallet-adapter-react-ui/styles.css";
@@ -17,7 +18,9 @@ export function WalletProviders({ children }: { children: ReactNode }) {
       <WalletProvider wallets={wallets} autoConnect={false}>
         <WalletModalProvider>
           <SessionProvider>
-            <LiveProvider>{children}</LiveProvider>
+            <LiveProvider>
+              <PortfolioProvider>{children}</PortfolioProvider>
+            </LiveProvider>
           </SessionProvider>
         </WalletModalProvider>
       </WalletProvider>

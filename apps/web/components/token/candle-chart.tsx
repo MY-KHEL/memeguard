@@ -14,7 +14,7 @@ import {
 } from "lightweight-charts";
 import type { Candle } from "@meme-guard/shared-types";
 import { fmtPrice } from "@/lib/format";
-import { markerTime } from "@/lib/trading/chart-marks";
+import { keptRange, markerTime } from "@/lib/trading/chart-marks";
 
 function toPrice(c: Candle) {
   return { time: c.time as UTCTimestamp, open: c.open, high: c.high, low: c.low, close: c.close };
@@ -54,12 +54,15 @@ export interface ChartLevel {
 
 export default function CandleChart({
   candles,
+  view,
   height = 480,
   secondsVisible = false,
   entry = null,
   exit = null,
 }: {
   candles: Candle[];
+  /** Coin and timeframe. The zoom resets only when this changes. */
+  view: string;
   height?: number;
   secondsVisible?: boolean;
   entry?: ChartLevel | null;
@@ -70,6 +73,7 @@ export default function CandleChart({
   const priceRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const volumeRef = useRef<ISeriesApi<"Histogram"> | null>(null);
   const prevRef = useRef<Candle[]>([]);
+  const viewRef = useRef<string | null>(null);
   const [chartReady, setChartReady] = useState(0);
 
   useEffect(() => {
@@ -108,6 +112,7 @@ export default function CandleChart({
     priceRef.current = priceSeries;
     volumeRef.current = volumeSeries;
     prevRef.current = [];
+    viewRef.current = null;
     setChartReady((n) => n + 1);
 
     return () => {
@@ -130,16 +135,21 @@ export default function CandleChart({
 
     const prev = prevRef.current;
     const last = candles[candles.length - 1];
-    if (last && lastBarOnly(prev, candles)) {
+    const sameView = viewRef.current === view;
+    if (last && sameView && lastBarOnly(prev, candles)) {
       price.update(toPrice(last));
       volume.update(toVolume(last));
     } else {
+      const range = sameView ? chart.timeScale().getVisibleLogicalRange() : null;
+      const kept = range ? keptRange(prev, candles, range) : null;
       price.setData(candles.map(toPrice));
       volume.setData(candles.map(toVolume));
-      chart.timeScale().fitContent();
+      if (kept) chart.timeScale().setVisibleLogicalRange(kept);
+      else chart.timeScale().fitContent();
     }
     prevRef.current = candles;
-  }, [candles]);
+    viewRef.current = view;
+  }, [candles, view]);
 
   useEffect(() => {
     const series = priceRef.current;

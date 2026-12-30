@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -11,13 +12,13 @@ import { ProviderNotice } from "@/components/token/provider-notice";
 import { LiveMarket, LivePrice } from "@/components/token/live-stats";
 import { LiveVerdictBadge, LiveTradeGate } from "@/components/token/live-verdict";
 import { fmtAge, fmtNumber, fmtPrice, fmtUsd, shortAddress } from "@/lib/format";
-import { loadTokenDetail } from "@/lib/token-detail";
+import { loadOnChain, loadStoredToken } from "@/lib/token-detail";
 import { latestRisk } from "@/lib/trading/execute";
 
 export const dynamic = "force-dynamic";
 
-// Server component: row + Helius metadata render on the server (same code path
-// as /api/tokens/[mint]); candles and holders stream in client-side.
+// Server component: stored data renders at once and the Helius part streams in
+// after it, so a slow Helius never holds up the page. Candles and holders load client-side.
 
 export async function generateMetadata({ params }: PageProps<"/explore/[mint]">): Promise<Metadata> {
   const { mint } = await params;
@@ -27,9 +28,8 @@ export async function generateMetadata({ params }: PageProps<"/explore/[mint]">)
 export default async function TokenDetailPage({ params }: PageProps<"/explore/[mint]">) {
   const { mint } = await params;
   if (!looksLikeMint(mint)) notFound();
-  const token = await loadTokenDetail(mint);
+  const [token, risk] = await Promise.all([loadStoredToken(mint), latestRisk(mint)]);
   if (!token) notFound();
-  const risk = await latestRisk(mint);
   const scoreBand = (risk?.scoreBreakdown as { band?: ScoreBand } | null)?.band ?? null;
 
   return (
@@ -82,28 +82,14 @@ export default async function TokenDetailPage({ params }: PageProps<"/explore/[m
           priceChange1hPct={token.priceChange1hPct}
         />
         <Stat label="Pair age" value={fmtAge(token.createdAt)} suppressHydrationWarning />
-        <Stat label="Supply" value={fmtNumber(token.supplyUi)} hint={token.sources.metadata === "helius" ? "Helius" : "needs Helius"} />
-        <Stat label="Decimals" value={token.decimals === null ? "—" : String(token.decimals)} />
-        <Stat
-          label="Mint authority"
-          value={token.sources.metadata !== "helius" ? "—" : token.mintAuthority ? shortAddress(token.mintAuthority) : "revoked"}
-          hint={token.mintAuthority ? "supply can still be inflated" : undefined}
-          tone={token.sources.metadata !== "helius" ? undefined : token.mintAuthority ? "bad" : "good"}
-        />
-        <Stat
-          label="Freeze authority"
-          value={token.sources.metadata !== "helius" ? "—" : token.freezeAuthority ? shortAddress(token.freezeAuthority) : "revoked"}
-          hint={token.freezeAuthority ? "accounts can be frozen" : undefined}
-          tone={token.sources.metadata !== "helius" ? undefined : token.freezeAuthority ? "bad" : "good"}
-        />
+        <Suspense
+          fallback={["Supply", "Decimals", "Mint authority", "Freeze authority"].map((label) => (
+            <Stat key={label} label={label} value="…" />
+          ))}
+        >
+          <OnChainStats mint={mint} />
+        </Suspense>
       </section>
-
-      {token.sources.metadata !== "helius" ? (
-        <ProviderNotice
-          title="On-chain metadata unavailable"
-          detail="Helius is not configured or did not answer, so supply and authority fields are unknown. Unknown is treated as unverified, not as safe."
-        />
-      ) : null}
 
       <SocialIntelligencePanel mint={mint} />
 
@@ -132,6 +118,39 @@ export default async function TokenDetailPage({ params }: PageProps<"/explore/[m
         First seen {fmtAge(token.firstSeenAt)} ago · last refreshed {token.lastSnapshotAt ? `${fmtAge(token.lastSnapshotAt)} ago` : "never"} · {token.dexId ?? "dex unknown"}
       </p>
     </article>
+  );
+}
+
+async function OnChainStats({ mint }: { mint: string }) {
+  const chain = await loadOnChain(mint);
+  if (!chain) {
+    return (
+      <div className="col-span-2 md:col-span-4">
+        <ProviderNotice
+          title="On-chain metadata unavailable"
+          detail="Helius is not configured or did not answer, so supply and authority fields are unknown. Unknown is treated as unverified, not as safe."
+        />
+      </div>
+    );
+  }
+  const { mintAuthority, freezeAuthority } = chain;
+  return (
+    <>
+      <Stat label="Supply" value={fmtNumber(chain.supplyUi)} hint="Helius" />
+      <Stat label="Decimals" value={chain.decimals === null ? "—" : String(chain.decimals)} />
+      <Stat
+        label="Mint authority"
+        value={mintAuthority ? shortAddress(mintAuthority) : "revoked"}
+        hint={mintAuthority ? "supply can still be inflated" : undefined}
+        tone={mintAuthority ? "bad" : "good"}
+      />
+      <Stat
+        label="Freeze authority"
+        value={freezeAuthority ? shortAddress(freezeAuthority) : "revoked"}
+        hint={freezeAuthority ? "accounts can be frozen" : undefined}
+        tone={freezeAuthority ? "bad" : "good"}
+      />
+    </>
   );
 }
 

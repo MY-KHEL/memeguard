@@ -18,3 +18,16 @@ export function markerTime(candles: Array<{ time: number }>, atIso: string | nul
   }
   return snapped;
 }
+
+/**
+ * Where to look after history was replaced. At the right edge, stay at the edge;
+ * scrolled back, keep looking at the same candles although older ones dropped off.
+ */
+export function keptRange(prev: Array<{ time: number }>, next: Array<{ time: number }>, range: { from: number; to: number }) {
+  const last = prev[prev.length - 1];
+  if (!last || next.length === 0) return null;
+  const at = next.findIndex((c) => c.time === last.time);
+  if (at < 0) return null;
+  const shift = range.to >= prev.length - 1 ? next.length - prev.length : at - (prev.length - 1);
+  return { from: range.from + shift, to: range.to + shift };
+}

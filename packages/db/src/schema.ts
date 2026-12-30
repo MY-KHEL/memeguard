@@ -181,6 +181,12 @@ export const trades = pgTable(
     price: money("price").notNull(),
     amount: money("amount").notNull(),
     slippagePct: pct("slippage_pct"),
+    /** Dollar price paid or received per token. Null on trades saved before this was recorded. */
+    priceUsd: numeric("price_usd"),
+    /** Dollar market price at that moment. The gap to price_usd is the cost of trading. */
+    marketPriceUsd: numeric("market_price_usd"),
+    /** Exact SOL paid or received. `price` keeps ten decimals, too few to rebuild it for very cheap coins. */
+    solAmount: numeric("sol_amount"),
     txSignature: text("tx_signature"),
     ts: ts("ts").notNull().defaultNow(),
   },

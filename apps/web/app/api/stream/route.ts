@@ -27,6 +27,7 @@ export async function GET(request: Request) {
   const subscriber = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 1, lazyConnect: false });
   const encoder = new TextEncoder();
   let closed = false;
+  let stop: () => void = () => undefined;
 
   const stream = new ReadableStream({
     start(controller) {
@@ -40,9 +41,7 @@ export async function GET(request: Request) {
         const parsed = liveEventSchema.safeParse(JSON.parse(message) as unknown);
         if (!parsed.success) return;
         const ev = parsed.data;
-        if (ev.type === "position.update" && session && ev.userId !== session.userId) return;
-        if (ev.type === "notification.new" && session && ev.userId !== session.userId) return;
-        if (ev.type === "notification.new" && !session) return;
+        if ((ev.type === "position.update" || ev.type === "notification.new") && ev.userId !== session?.userId) return;
         const market = ev.type === "token.tick" || ev.type === "token.candle" || ev.type === "token.stats";
         if (market && allowed.size > 0 && !allowed.has(ev.mint)) return;
         send(ev);
@@ -55,7 +54,7 @@ export async function GET(request: Request) {
         refreshWatch();
       }, 15_000);
 
-      const onAbort = () => {
+      stop = () => {
         if (closed) return;
         closed = true;
         clearInterval(beat);
@@ -67,11 +66,11 @@ export async function GET(request: Request) {
           /* already closed */
         }
       };
-      request.signal.addEventListener("abort", onAbort);
+      request.signal.addEventListener("abort", stop);
+      if (request.signal.aborted) stop();
     },
     cancel() {
-      closed = true;
-      void subscriber.quit();
+      stop();
     },
   });
 

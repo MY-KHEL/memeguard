@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import type { SessionUser } from "@meme-guard/shared-types";
-import { api } from "@/lib/api-client";
+import { api, ApiError } from "@/lib/api-client";
 
 interface SessionCtx {
   me: SessionUser | null;
@@ -21,8 +21,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       const next = await api.me();
       setMe(next);
-    } catch {
-      setMe(null);
+    } catch (error) {
+      // Only a refused session signs the page out. A slow or failed request keeps the current user.
+      if (error instanceof ApiError && error.status === 401) setMe(null);
     } finally {
       setLoading(false);
     }

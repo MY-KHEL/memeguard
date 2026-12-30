@@ -42,6 +42,15 @@ jobs:
     name: migration history
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: memeguard
+          POSTGRES_PASSWORD: memeguard
+          POSTGRES_DB: memeguard_test
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -54,6 +63,13 @@ jobs:
         run: |
           pnpm --filter @meme-guard/db generate
           test -z "$(git status --porcelain packages/db/migrations)" || { git status --porcelain packages/db/migrations; exit 1; }
+      - name: Paper trades on a real Postgres
+        env:
+          DATABASE_URL: postgres://memeguard:memeguard@127.0.0.1:5432/memeguard_test
+          TEST_DATABASE_URL: postgres://memeguard:memeguard@127.0.0.1:5432/memeguard_test
+        run: |
+          pnpm --filter @meme-guard/db migrate
+          pnpm --filter ./apps/web exec vitest run lib/trading/execute.db.test.ts
 
   compose:
     name: compose on an empty database

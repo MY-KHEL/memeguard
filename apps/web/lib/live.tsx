@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { marketCapFromClose } from "@meme-guard/providers/candles";
+import { activeCandle } from "@/lib/live-price";
 import { cn } from "@/lib/utils";
 import type { CandleTimeframe, LiveEvent, Regime, ScoreBand, TokenCandle, TokenStats, TokenTick, Verdict } from "@meme-guard/shared-types";
 
@@ -28,7 +29,7 @@ interface LiveState {
 const LiveContext = createContext<
   LiveState & {
     chartTf: CandleTimeframe | null;
-    watch: (mints: string[]) => void;
+    watch: (part: string, mints: string[]) => void;
     watchChart: (next: ChartWatch) => void;
     setBirdeyeChart: (mint: string | null) => void;
   }
@@ -64,13 +65,21 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     regime: null,
     birdeyeChartMint: null,
   });
-  const [mints, setMints] = useState<string[]>([]);
+  /** Coins to follow, by the part of the page that asked. */
+  const [watched, setWatched] = useState<Record<string, string>>({});
+  const connectedBefore = useRef(false);
   const [chartMint, setChartMint] = useState<string | null>(null);
   const [chartTf, setChartTf] = useState<CandleTimeframe | null>(null);
-  const watch = (next: string[]) => {
-    const key = [...new Set(next)].sort().join(",");
-    setMints((prev) => (prev.join(",") === key ? prev : key.split(",").filter(Boolean)));
-  };
+  const watch = useCallback((part: string, mints: string[]) => {
+    const key = mints.join(",");
+    setWatched((prev) => {
+      if ((prev[part] ?? "") === key) return prev;
+      const next = { ...prev };
+      if (key) next[part] = key;
+      else delete next[part];
+      return next;
+    });
+  }, []);
   const watchChart = useCallback((next: ChartWatch) => {
     setChartMint(next?.mint ?? null);
     setChartTf(next?.tf ?? null);
@@ -79,7 +88,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     setState((s) => (s.birdeyeChartMint === mint ? s : { ...s, birdeyeChartMint: mint }));
   }, []);
 
-  const mintKey = mints.join(",");
+  const mintKey = [...new Set(Object.values(watched).flatMap((key) => key.split(",")))].sort().join(",");
   useEffect(() => {
     const params = new URLSearchParams();
     if (mintKey) params.set("mints", mintKey);
@@ -89,7 +98,12 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     }
     const qs = params.toString();
     const es = new EventSource(qs ? `/api/stream?${qs}` : "/api/stream");
-    es.onopen = () => setState((s) => ({ ...s, connected: true }));
+    es.onopen = () => {
+      // Updates sent while the connection was closed are lost, so load positions and alerts again.
+      const missed = connectedBefore.current ? 1 : 0;
+      connectedBefore.current = true;
+      setState((s) => ({ ...s, connected: true, positionRev: s.positionRev + missed, notifRev: s.notifRev + missed }));
+    };
     es.onerror = () => setState((s) => ({ ...s, connected: false }));
     es.onmessage = (ev) => {
       try {
@@ -138,7 +152,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({ ...state, chartTf, watch, watchChart, setBirdeyeChart }),
-    [state, chartTf, watchChart, setBirdeyeChart],
+    [state, chartTf, watch, watchChart, setBirdeyeChart],
   );
   return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
 }
@@ -147,12 +161,9 @@ export function useLive() {
   return useContext(LiveContext);
 }
 
-export function useWatchMints(mints: string[]) {
-  const { watch } = useLive();
-  const key = mints.join(",");
-  useEffect(() => {
-    watch(key.split(",").filter(Boolean));
-  }, [key, watch]);
+/** The price to show and to value positions with: the chart's live candle when active, otherwise our own price. */
+export function useLivePrice(mint: string): number | null {
+  return useLiveToken<{ mint: string; priceUsd?: number | null }>({ mint }).priceUsd ?? null;
 }
 
 export function useLiveToken<
@@ -174,7 +185,7 @@ export function useLiveToken<
   const verdict = verdicts[token.mint];
   const candle = candles[token.mint];
   const stats = coinStats[token.mint];
-  const liveCandle = birdeyeChartMint === token.mint && chartTf && candle?.timeframe === chartTf ? candle : null;
+  const liveCandle = birdeyeChartMint === token.mint && chartTf && candle?.timeframe === chartTf ? activeCandle(candle, tick) : null;
   if (!tick && !verdict && !liveCandle) return token;
   const verdictFields = verdict
     ? {
@@ -230,14 +241,13 @@ export function LiveStatus({ className }: { className?: string }) {
   );
 }
 
-/** Keep a stable watch callback identity so consumers do not loop. */
+/** Follow these coins while the component is on the page. Several parts of a page can follow coins at once. */
 export function useWatchMintsStable(mints: string[]) {
   const { watch } = useLive();
-  const prev = useRef("");
+  const part = useId();
+  const key = [...new Set(mints)].sort().join(",");
   useEffect(() => {
-    const key = [...new Set(mints)].sort().join(",");
-    if (key === prev.current) return;
-    prev.current = key;
-    watch(mints);
-  }, [mints, watch]);
+    watch(part, key.split(",").filter(Boolean));
+  }, [part, key, watch]);
+  useEffect(() => () => watch(part, []), [part, watch]);
 }

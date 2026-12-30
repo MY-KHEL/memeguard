@@ -28,16 +28,19 @@ function existingCost(state: LimitState, mint: string): number {
   return state.openPositions.find((p) => p.mint === mint)?.remainingCostSol ?? 0;
 }
 
+/** An unknown market cap gets the strict small-coin cap. */
+function isLowMcap(marketCapUsd: number | null, limits: ResolvedLimits): boolean {
+  return marketCapUsd === null || !Number.isFinite(marketCapUsd) || marketCapUsd < limits.lowMcapUsd;
+}
+
 /** Tightest size cap that applies: per-coin, low-mcap, and HIGH-risk. */
 export function effectiveMaxPct(request: LimitRequest, limits: ResolvedLimits): { maxPct: number; rules: LimitViolation[] } {
   let maxPct = limits.maxPctPerCoin;
   const rules: LimitViolation[] = [];
 
-  const perCoin = request.sizeSol; // placeholder so callers can still see the bound
-  void perCoin;
   rules.push(violation("max_pct_per_coin", maxPct, limits.maxPctPerCoin, "pass"));
 
-  if (request.marketCapUsd !== null && request.marketCapUsd < limits.lowMcapUsd) {
+  if (isLowMcap(request.marketCapUsd, limits)) {
     const next = Math.min(maxPct, limits.maxPctLowMcap);
     rules.push(
       violation(
@@ -45,7 +48,7 @@ export function effectiveMaxPct(request: LimitRequest, limits: ResolvedLimits): 
         request.marketCapUsd,
         limits.lowMcapUsd,
         "pass",
-        `mcap below ${limits.lowMcapUsd}; cap ${limits.maxPctLowMcap}%`,
+        `mcap below ${limits.lowMcapUsd} or unknown; cap ${limits.maxPctLowMcap}%`,
       ),
     );
     maxPct = next;
@@ -79,8 +82,7 @@ export function checkLimits(
     );
   }
 
-  const sizeResult = proposedPct <= maxPct || (equity === 0 && request.sizeSol === 0) ? "pass" : "fail";
-  if (request.marketCapUsd !== null && request.marketCapUsd < limits.lowMcapUsd && proposedPct > limits.maxPctLowMcap) {
+  if (isLowMcap(request.marketCapUsd, limits) && proposedPct > limits.maxPctLowMcap) {
     violations.push(violation("max_pct_low_mcap", proposedPct, limits.maxPctLowMcap, "fail"));
   } else if (request.scoreBand === "HIGH" && proposedPct > limits.highRiskMaxPct) {
     violations.push(violation("high_risk_max_pct", proposedPct, limits.highRiskMaxPct, "fail"));

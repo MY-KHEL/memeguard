@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fillBuy, fillSell } from "./paper";
-import { dailyLossPct, inventoryFromFills, markPosition } from "./pnl";
+import { dailyLossPct, inventoryFromFills, markPosition, sellingCostSol } from "./pnl";
 
 describe("paper PnL", () => {
   it("matches a manual buy-then-sell calculation", () => {
@@ -42,5 +42,16 @@ describe("paper PnL", () => {
     expect(dailyLossPct(50, 45)).toBeCloseTo(10);
     expect(dailyLossPct(50, 50)).toBe(0);
     expect(dailyLossPct(0, 10)).toBe(0);
+  });
+});
+
+describe("sellingCostSol", () => {
+  it("is the gap between the market price and what the sale paid", () => {
+    expect(sellingCostSol([{ sol: 0.99, priceUsd: 0.99, marketPriceUsd: 1 }])).toBeCloseTo(0.01);
+    expect(sellingCostSol([{ sol: 1, priceUsd: 1, marketPriceUsd: 0.99 }])).toBeCloseTo(-0.01);
+  });
+  it("is unknown without sales or when one sale lacks its prices", () => {
+    expect(sellingCostSol([])).toBeNull();
+    expect(sellingCostSol([{ sol: 1, priceUsd: 1, marketPriceUsd: 1 }, { sol: 1, priceUsd: null, marketPriceUsd: 1 }])).toBeNull();
   });
 });
